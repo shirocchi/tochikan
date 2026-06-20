@@ -451,7 +451,7 @@ struct PinFormView: View {
                 finderProgress = 1
             }
             // カメラ映像は遅延してゆっくり出す
-            withAnimation(.easeIn(duration: 0.55).delay(0.20)) {
+            withAnimation(.easeIn(duration: 0.55).delay(0.15)) {
                 cameraReveal = 1
             }
         } else {
