@@ -57,7 +57,10 @@ struct PinFormView: View {
     @State private var cameraConfigured = false
     @State private var captureFlash = false
     @State private var suppressFinderPreview = false
-    @GestureState private var finderDragOffset: CGFloat = 0
+    // ファインダー展開量(0=閉, 1=開)の単一連続値。ドラッグ中は指追従、離したら1回だけアニメ。
+    @State private var finderProgress: CGFloat
+    @State private var dragBaseProgress: CGFloat = 0
+    @State private var isFinderDragging = false
     @Namespace private var recordNamespace
 
     init(mode: PinFormMode, startsFinderOpen: Bool = false, onDismiss: (() -> Void)? = nil) {
@@ -65,6 +68,7 @@ struct PinFormView: View {
         self.startsFinderOpen = startsFinderOpen
         self.onDismiss = onDismiss
         _finderOpen = State(initialValue: startsFinderOpen)
+        _finderProgress = State(initialValue: startsFinderOpen ? 1 : 0)
     }
 
     /// メモリ上の下書き写真。BeReal 風はペア(同じ pairId)で2枚持つ。
@@ -143,7 +147,6 @@ struct PinFormView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let finderProgress = finderExpansionProgress(from: finderDragOffset)
             let panelHeight = islandHeight(in: proxy.size, progress: finderProgress)
 
             ZStack(alignment: .top) {
@@ -181,7 +184,7 @@ struct PinFormView: View {
             Task { await loadPickedPhotos(items) }
         }
         .onDisappear { camera.stop() }
-        .statusBarHidden(finderOpen || finderDragOffset > 12)
+        .statusBarHidden(finderProgress > 0.05)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -408,39 +411,47 @@ struct PinFormView: View {
 
     // MARK: - 島カメラUI
 
-    private func finderExpansionProgress(from dragOffset: CGFloat) -> CGFloat {
-        if finderOpen {
-            return 1 - min(max(-dragOffset / 190, 0), 1)
-        }
-        return min(max(dragOffset / 260, 0), 1)
-    }
-
     private var finderDragGesture: some Gesture {
         DragGesture(minimumDistance: 8)
-            .updating($finderDragOffset) { value, state, _ in
-                state = finderOpen ? min(value.translation.height, 0) : max(value.translation.height, 0)
-            }
             .onChanged { value in
-                if !finderOpen, value.translation.height > 18 {
-                    prepareFinderPreview()
+                if !isFinderDragging {
+                    isFinderDragging = true
+                    dragBaseProgress = finderProgress
+                    prepareFinderPreview()   // ドラッグ開始でカメラ起動
                 }
+                // 指の移動量に比例(下=開く)。連続値なので滑らか。
+                let delta = value.translation.height / 300
+                finderProgress = min(max(dragBaseProgress + delta, 0), 1)
             }
             .onEnded { value in
-                finishFinderDrag(value)
+                isFinderDragging = false
+                let predicted = value.predictedEndTranslation.height
+                let shouldOpen: Bool
+                if finderOpen {
+                    shouldOpen = !(value.translation.height < -70 || predicted < -120)
+                } else {
+                    shouldOpen = value.translation.height > 72 || predicted > 130 || finderProgress > 0.5
+                }
+                setFinder(open: shouldOpen)
             }
     }
 
-    private func finishFinderDrag(_ value: DragGesture.Value) {
-        if finderOpen {
-            if value.translation.height < -70 || value.predictedEndTranslation.height < -120 {
-                closeFinder()
-            } else {
-                openFinder()
-            }
-        } else if value.translation.height > 72 || value.predictedEndTranslation.height > 130 {
-            openFinder()
+    /// 開閉を1回のアニメで確定(チラつき防止のため単一の駆動値を使う)。
+    private func setFinder(open: Bool) {
+        finderOpen = open
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+            finderProgress = open ? 1 : 0
+        }
+        if open {
+            suppressFinderPreview = false
+            prepareFinderPreview()
         } else {
+            suppressFinderPreview = true
             camera.stop()
+            Task {
+                try? await Task.sleep(nanoseconds: 260_000_000)
+                suppressFinderPreview = false
+            }
         }
     }
 
@@ -495,7 +506,6 @@ struct PinFormView: View {
         .padding(.top, topPadding)
         .frame(maxWidth: .infinity)
         .shadow(color: .black.opacity(lerp(0.16, 0.26, smoothed)), radius: lerp(8, 18, smoothed), y: lerp(3, 10, smoothed))
-        .animation(.spring(response: 0.42, dampingFraction: 0.84), value: finderOpen)
         .ignoresSafeArea(edges: .top)
     }
 
@@ -651,25 +661,8 @@ struct PinFormView: View {
         }
     }
 
-    private func openFinder() {
-        suppressFinderPreview = false
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
-            finderOpen = true
-        }
-        prepareFinderPreview()
-    }
-
-    private func closeFinder() {
-        suppressFinderPreview = true
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
-            finderOpen = false
-        }
-        camera.stop()
-        Task {
-            try? await Task.sleep(nanoseconds: 260_000_000)
-            suppressFinderPreview = false
-        }
-    }
+    private func openFinder() { setFinder(open: true) }
+    private func closeFinder() { setFinder(open: false) }
 
     private func prepareFinderPreview() {
         guard cameraAuthorized else { return }
