@@ -473,27 +473,21 @@ struct PinFormView: View {
         let cornerRadius: CGFloat = lerp(20, 38, smoothed)
         let topPadding = panelTopPadding(safeTop: safeTop, progress: progress)
         let islandPocketHeight: CGFloat = lerp(0, max(44, safeTop - 12), smoothed)
-        let viewfinderHeight: CGFloat = max(0, height - islandPocketHeight - 24)
         let viewfinderOpacity = min(max((progress - 0.22) / 0.46, 0), 1)
 
         return ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(.black)
 
-            if !suppressFinderPreview, progress > 0.12, viewfinderHeight > 36 {
-                VStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                        .frame(height: islandPocketHeight)
-
-                    cameraViewfinder
-                        .frame(height: viewfinderHeight)
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                        .padding(.horizontal, 14)
-                        .opacity(viewfinderOpacity)
-
-                    Spacer(minLength: 0)
-                }
+            if !suppressFinderPreview, progress > 0.12 {
+                // 黒パネルの枠に余白で貼り付け → パネルと完全に一体で動く
+                cameraViewfinder
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                    .padding(.top, islandPocketHeight)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
+                    .opacity(viewfinderOpacity)
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "camera.fill")
@@ -502,6 +496,7 @@ struct PinFormView: View {
                         .font(.caption2.weight(.bold))
                 }
                 .foregroundStyle(.white.opacity(0.86))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(1 - smoothed)
             }
         }
