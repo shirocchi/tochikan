@@ -59,6 +59,7 @@ struct PinFormView: View {
     @State private var suppressFinderPreview = false
     // ファインダー展開量(0=閉, 1=開)の単一連続値。ドラッグ中は指追従、離したら1回だけアニメ。
     @State private var finderProgress: CGFloat
+    @State private var cameraReveal: CGFloat        // カメラ映像の出現(黒パネルと分離)
     @State private var dragBaseProgress: CGFloat = 0
     @State private var isFinderDragging = false
     @Namespace private var recordNamespace
@@ -69,6 +70,7 @@ struct PinFormView: View {
         self.onDismiss = onDismiss
         _finderOpen = State(initialValue: startsFinderOpen)
         _finderProgress = State(initialValue: startsFinderOpen ? 1 : 0)
+        _cameraReveal = State(initialValue: startsFinderOpen ? 1 : 0)
     }
 
     /// メモリ上の下書き写真。BeReal 風はペア(同じ pairId)で2枚持つ。
@@ -422,6 +424,8 @@ struct PinFormView: View {
                 // 指の移動量に比例(下=開く)。連続値なので滑らか。
                 let delta = value.translation.height / 300
                 finderProgress = min(max(dragBaseProgress + delta, 0), 1)
+                // ドラッグ中は映像も指に追従(黒が出てから=60%以降)
+                cameraReveal = min(max((finderProgress - 0.6) / 0.3, 0), 1)
             }
             .onEnded { value in
                 isFinderDragging = false
@@ -442,12 +446,19 @@ struct PinFormView: View {
         if open {
             suppressFinderPreview = false
             prepareFinderPreview()
-            // 一定ペースでゆっくり開く(バネだと初速が速く映像が早く出るため)
-            withAnimation(.easeInOut(duration: 0.7)) {
+            // 黒パネルは速く開く
+            withAnimation(.easeOut(duration: 0.32)) {
                 finderProgress = 1
             }
+            // カメラ映像は遅延してゆっくり出す
+            withAnimation(.easeIn(duration: 0.55).delay(0.28)) {
+                cameraReveal = 1
+            }
         } else {
-            // 閉じる間もカメラは動かしたままフェードアウト(残像防止)。収納後に停止。
+            // 映像を先に消し、黒パネルを畳む(残像防止のためカメラは収納後に停止)
+            withAnimation(.easeOut(duration: 0.12)) {
+                cameraReveal = 0
+            }
             withAnimation(.easeInOut(duration: 0.4)) {
                 finderProgress = 0
             }
@@ -488,8 +499,8 @@ struct PinFormView: View {
         let cornerRadius: CGFloat = lerp(20, 38, smoothed)
         let topPadding = panelTopPadding(safeTop: safeTop, progress: progress)
         let islandPocketHeight: CGFloat = lerp(0, max(44, safeTop - 12), smoothed)
-        // 黒パネルがほぼ開いてから(progress 0.7〜0.95)カメラ映像をフェードイン
-        let viewfinderOpacity = min(max((progress - 0.7) / 0.25, 0), 1)
+        // カメラ映像は黒パネルと分離した cameraReveal で制御(黒は速く・映像は遅く)
+        let viewfinderOpacity = cameraReveal
 
         return ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
