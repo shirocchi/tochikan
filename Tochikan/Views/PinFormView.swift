@@ -446,12 +446,12 @@ struct PinFormView: View {
         if open {
             suppressFinderPreview = false
             prepareFinderPreview()
-            // 黒パネルは速く開く
-            withAnimation(.easeOut(duration: 0.32)) {
+            // 黒パネルはバネで素早く(少し弾んで「ポンッ」と)開く
+            withAnimation(.spring(response: 0.27, dampingFraction: 0.8)) {
                 finderProgress = 1
             }
             // カメラ映像は遅延してゆっくり出す
-            withAnimation(.easeIn(duration: 0.55).delay(0.28)) {
+            withAnimation(.easeIn(duration: 0.55).delay(0.20)) {
                 cameraReveal = 1
             }
         } else {
