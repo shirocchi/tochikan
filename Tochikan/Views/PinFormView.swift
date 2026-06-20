@@ -172,6 +172,7 @@ struct PinFormView: View {
         .task {
             await onAppear()
             cameraAuthorized = await requestCameraPermission()
+            if cameraAuthorized { prepareFinderPreview() }   // 事前起動でカメラ映像のラグを減らす
             if startsFinderOpen || finderOpen {
                 openFinder()
             }
@@ -488,16 +489,6 @@ struct PinFormView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                     .opacity(viewfinderOpacity)
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "camera.fill")
-                        .font(.caption.weight(.semibold))
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
-                }
-                .foregroundStyle(.white.opacity(0.86))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(1 - smoothed)
             }
         }
         .frame(width: width, height: height)
