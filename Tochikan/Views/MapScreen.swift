@@ -28,6 +28,7 @@ struct MapScreen: View {
     @State private var coverImages: [UUID: UIImage] = [:]   // pin.id -> cover
     @State private var placeCovers: [UUID: UIImage] = [:]   // place.id -> cover
     @State private var mapStyleIndex = 0
+    @AppStorage("poiLevel") private var poiLevel = 1   // 0=店ラベル非表示 1=最小 2=すべて
     @State private var exportURL: URL?
     @State private var showShare = false
     @State private var showImporter = false
@@ -40,6 +41,24 @@ struct MapScreen: View {
         ("航空写真", .imagery(elevation: .realistic), "globe.americas.fill"),
         ("ハイブリッド", .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll), "map.fill")
     ]
+
+    /// POI(Appleの施設ラベル)の表示量。
+    private var pointsOfInterest: PointOfInterestCategories {
+        switch poiLevel {
+        case 0: return .excludingAll
+        case 2: return .all
+        default: return .including([.publicTransport, .park])
+        }
+    }
+
+    /// 選択中の地図スタイル(POI量を反映)。
+    private var currentMapStyle: MapStyle {
+        switch mapStyleIndex {
+        case 1: return .imagery(elevation: .realistic)
+        case 2: return .hybrid(elevation: .realistic, pointsOfInterest: pointsOfInterest)
+        default: return .standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: pointsOfInterest)
+        }
+    }
 
     /// 未所属ピン(Place に属さないピン)。
     private var loosePins: [Pin] { pins.filter { $0.place == nil } }
@@ -72,7 +91,7 @@ struct MapScreen: View {
                     .annotationTitles(.hidden)
                 }
             }
-            .mapStyle(Self.styles[mapStyleIndex].1)
+            .mapStyle(currentMapStyle)
             .mapControls { MapCompass() }       // コンパスは地図上に表示
             .ignoresSafeArea()
             .overlay(alignment: .bottomTrailing) { controls }
@@ -159,6 +178,11 @@ struct MapScreen: View {
                     ForEach(Self.styles.indices, id: \.self) { i in
                         Label(Self.styles[i].0, systemImage: Self.styles[i].2).tag(i)
                     }
+                }
+                Picker("情報量", selection: $poiLevel) {
+                    Label("店ラベル非表示", systemImage: "eye.slash").tag(0)
+                    Label("最小(駅・公園)", systemImage: "tram").tag(1)
+                    Label("すべて表示", systemImage: "mappin.and.ellipse").tag(2)
                 }
             } label: {
                 Image(systemName: "map")
