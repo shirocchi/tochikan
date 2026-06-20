@@ -474,7 +474,6 @@ struct PinFormView: View {
         let topPadding = panelTopPadding(safeTop: safeTop, progress: progress)
         let islandPocketHeight: CGFloat = lerp(0, max(44, safeTop - 12), smoothed)
         let viewfinderHeight: CGFloat = max(0, height - islandPocketHeight - 24)
-        let viewfinderWidth: CGFloat = max(0, width - 28)
         let viewfinderOpacity = min(max((progress - 0.22) / 0.46, 0), 1)
 
         return ZStack(alignment: .top) {
@@ -487,9 +486,10 @@ struct PinFormView: View {
                         .frame(height: islandPocketHeight)
 
                     cameraViewfinder
-                        .frame(width: viewfinderWidth, height: viewfinderHeight)
+                        .frame(height: viewfinderHeight)
+                        .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.horizontal, 14)
                         .opacity(viewfinderOpacity)
 
                     Spacer(minLength: 0)
