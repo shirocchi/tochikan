@@ -52,7 +52,7 @@ struct VinylRecordView: View {
 
             // 再生/停止アイコン
             Image(systemName: isPlaying ? "stop.fill" : "play.fill")
-                .font(.system(size: size * 0.16, weight: .bold))
+                .font(.az(size * 0.16, .bold))
                 .foregroundStyle(.white)
                 .shadow(radius: 2)
         }

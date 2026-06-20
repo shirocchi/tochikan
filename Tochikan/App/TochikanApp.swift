@@ -19,9 +19,14 @@ struct TochikanApp: App {
     @State private var router = AppRouter()
     @State private var walk = WalkSession()
 
+    init() {
+        AppFont.register()   // Azeret Mono を登録
+    }
+
     var body: some Scene {
         WindowGroup {
             MapScreen()
+                .environment(\.font, .az(16))   // 全体の既定フォント
                 .environment(router)
                 .environment(walk)
                 .onOpenURL { url in

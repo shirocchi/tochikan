@@ -126,7 +126,7 @@ struct DualCameraView: View {
 
                 VStack {
                     Text(liveSide == .back ? "背面" : "前面")
-                        .font(.subheadline).foregroundStyle(.white)
+                        .font(.az(15)).foregroundStyle(.white)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.black.opacity(0.4), in: Capsule())
                         .padding(.top, 8)
@@ -145,7 +145,7 @@ struct DualCameraView: View {
                                 session.setCamera(liveSide)
                             } label: {
                                 Image(systemName: "arrow.triangle.2.circlepath.camera")
-                                    .font(.title2).foregroundStyle(.white)
+                                    .font(.az(22)).foregroundStyle(.white)
                                     .padding(12).background(.black.opacity(0.4), in: Circle())
                             }
                             .padding(.trailing, 24).padding(.bottom, 40)
@@ -154,10 +154,10 @@ struct DualCameraView: View {
                 }
             } else {
                 VStack(spacing: 12) {
-                    Image(systemName: "camera.fill").font(.largeTitle)
+                    Image(systemName: "camera.fill").font(.az(34))
                     Text("カメラの使用を許可してください")
                     Text("設定 > Tochikan からも変更できます")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.az(12)).foregroundStyle(.secondary)
                 }
                 .foregroundStyle(.white)
             }
@@ -165,7 +165,7 @@ struct DualCameraView: View {
         .overlay(alignment: .topLeading) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.title2).foregroundStyle(.white)
+                    .font(.az(22)).foregroundStyle(.white)
                     .padding(10)
                     .background(.black.opacity(0.4), in: Circle())
                     .padding(.leading, 16)
@@ -191,7 +191,7 @@ struct DualCameraView: View {
             .padding(.bottom, 32)
         case .framingSecond:
             Text("\(countdown)")
-                .font(.system(size: 64, weight: .bold)).foregroundStyle(.white)
+                .font(.az(64, .bold)).foregroundStyle(.white)
                 .padding(.bottom, 40)
         case .capturing:
             ProgressView().tint(.white).padding(.bottom, 48)

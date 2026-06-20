@@ -12,7 +12,7 @@ struct CoverHeader: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: category.symbolName)
-                    .font(.title).foregroundStyle(.white)
+                    .font(.az(28)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(category.tint)
             }

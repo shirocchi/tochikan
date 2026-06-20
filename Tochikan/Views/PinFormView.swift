@@ -292,7 +292,7 @@ struct PinFormView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: "photo.fill")
-                        .font(.caption.weight(.bold))
+                        .font(.az(12, .bold))
                         .foregroundStyle(.white)
                         .padding(8)
                         .background(.black.opacity(0.35), in: Circle())
@@ -305,7 +305,7 @@ struct PinFormView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(alignment: .topTrailing) {
                     Text("BeReal")
-                        .font(.caption2.bold())
+                        .font(.az(11, .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
@@ -320,7 +320,7 @@ struct PinFormView: View {
                     .matchedGeometryEffect(id: "ambient-record", in: recordNamespace)
 
                 Text("\(Int(duration))秒")
-                    .font(.caption2.bold())
+                    .font(.az(11, .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -339,7 +339,7 @@ struct PinFormView: View {
             }
         } label: {
             Image(systemName: "xmark")
-                .font(.caption2.weight(.bold))
+                .font(.az(11, .bold))
                 .foregroundStyle(.white)
                 .frame(width: 22, height: 22)
                 .background(.black.opacity(0.58), in: Circle())
@@ -357,10 +357,10 @@ struct PinFormView: View {
                         artifactListIcon(artifact)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(artifact.title)
-                                .font(.headline)
+                                .font(.az(17, .semibold))
                             if case .audio(_, let duration, let isRecording) = artifact {
                                 Text(isRecording ? "録音中" : "\(Int(duration))秒")
-                                    .font(.caption)
+                                    .font(.az(12))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -531,9 +531,9 @@ struct PinFormView: View {
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "camera.fill")
-                        .font(.title2)
+                        .font(.az(22))
                     Text("カメラを許可")
-                        .font(.caption.weight(.medium))
+                        .font(.az(12, .medium))
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -577,12 +577,12 @@ struct PinFormView: View {
                     backButton
                     PhotosPicker(selection: $pickerItems, maxSelectionCount: 10, matching: .images) {
                         Image(systemName: "photo.on.rectangle")
-                            .font(.title3).foregroundStyle(.primary)
+                            .font(.az(20)).foregroundStyle(.primary)
                             .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
                     }
                     Button { toggleRecording() } label: {
                         Image(systemName: recorder.isRecording ? "stop.circle.fill" : "mic")
-                            .font(.title3).foregroundStyle(recorder.isRecording ? .red : .primary)
+                            .font(.az(20)).foregroundStyle(recorder.isRecording ? .red : .primary)
                             .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
                     }
                     .disabled(!hasAudioPermission)
@@ -602,7 +602,7 @@ struct PinFormView: View {
     private var backButton: some View {
         Button { cancel() } label: {
             Image(systemName: "chevron.left")
-                .font(.title3.weight(.semibold))
+                .font(.az(20, .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .background(.regularMaterial, in: Circle())
@@ -613,7 +613,7 @@ struct PinFormView: View {
     private var saveButton: some View {
         Button { save() } label: {
             Image(systemName: "checkmark")
-                .font(.headline.weight(.bold))
+                .font(.az(17, .bold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
                 .background(.tint, in: Circle())
@@ -627,7 +627,7 @@ struct PinFormView: View {
             ForEach(CaptureMode.allCases) { m in
                 Button { captureMode = m } label: {
                     Text(m.rawValue)
-                        .font(.caption2.weight(captureMode == m ? .bold : .regular))
+                        .font(.az(11, captureMode == m ? .bold : .regular))
                         .foregroundStyle(captureMode == m ? Color.primary : .secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
@@ -656,7 +656,7 @@ struct PinFormView: View {
     private func iconButton(systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.title3)
+                .font(.az(20))
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .background(.regularMaterial, in: Circle())
@@ -749,7 +749,7 @@ struct PinFormView: View {
                     }
                     .overlay(alignment: .topLeading) {
                         Button { removeGroup(group) } label: {
-                            Image(systemName: "xmark.circle.fill").font(.title3)
+                            Image(systemName: "xmark.circle.fill").font(.az(20))
                                 .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.5))
                         }.padding(4)
                     }
@@ -872,7 +872,7 @@ struct PinFormView: View {
                                         Image(systemName: "xmark.circle.fill")
                                     }.buttonStyle(.plain).foregroundStyle(.secondary)
                                 }
-                                .font(.caption)
+                                .font(.az(12))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(.quaternary, in: Capsule())
                             }
@@ -933,7 +933,7 @@ struct PinFormView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
-                    if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                    if let subtitle { Text(subtitle).font(.az(12)).foregroundStyle(.secondary) }
                 }
                 Spacer()
                 if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
@@ -1128,7 +1128,7 @@ private struct InstantPrintCard<Content: View>: View {
                         .overlay(alignment: .bottomTrailing) {
                             if let date {
                                 Text(Self.filmStamp(date))
-                                    .font(.system(size: max(9, width * 0.042), weight: .bold, design: .monospaced))
+                                    .font(.az(max(9, width * 0.042), .bold))
                                     .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.12))
                                     .shadow(color: .black.opacity(0.45), radius: 0.5)
                                     .padding(7)
@@ -1148,7 +1148,7 @@ private struct InstantPrintCard<Content: View>: View {
                         }
                         Spacer(minLength: 0)
                         Text("TOCHIKAN")
-                            .font(.system(size: max(7, width * 0.028), weight: .semibold))
+                            .font(.az(max(7, width * 0.028), .semibold))
                             .tracking(1.6)
                             .foregroundStyle(.black.opacity(0.38))
                     }

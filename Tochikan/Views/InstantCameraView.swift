@@ -64,8 +64,8 @@ struct InstantCameraView: View {
             } else {
                 Color.black.overlay {
                     VStack(spacing: 8) {
-                        Image(systemName: "camera.fill").font(.title)
-                        Text("カメラを許可してください").font(.caption)
+                        Image(systemName: "camera.fill").font(.az(28))
+                        Text("カメラを許可してください").font(.az(12))
                     }.foregroundStyle(.white)
                 }
             }
@@ -81,7 +81,7 @@ struct InstantCameraView: View {
             ForEach(InstantFormat.allCases) { f in
                 Button { format = f } label: {
                     Text(f.label)
-                        .font(.subheadline.weight(format == f ? .bold : .regular))
+                        .font(.az(15, format == f ? .bold : .regular))
                         .foregroundStyle(format == f ? Color.primary : .secondary)
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .background(format == f ? AnyShapeStyle(.background) : AnyShapeStyle(.clear), in: Capsule())
@@ -117,7 +117,7 @@ struct InstantCameraView: View {
     private func cornerButton(_ systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.headline)
+                .font(.az(17, .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .background(.regularMaterial, in: Circle())

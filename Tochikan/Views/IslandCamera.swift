@@ -30,7 +30,7 @@ struct IslandCamera: View {
                             .overlay(alignment: .topTrailing) {
                                 Button { session.flip() } label: {
                                     Image(systemName: "arrow.triangle.2.circlepath")
-                                        .font(.caption).foregroundStyle(.white)
+                                        .font(.az(12)).foregroundStyle(.white)
                                         .padding(7).background(.black.opacity(0.4), in: Circle())
                                 }
                                 .padding(6)
@@ -45,11 +45,11 @@ struct IslandCamera: View {
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: "camera.fill")
-                        Text("カメラを許可").font(.caption2)
+                        Text("カメラを許可").font(.az(11))
                     }.foregroundStyle(.white)
                 }
             } else {
-                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.white.opacity(0.8))
+                Image(systemName: "chevron.down").font(.az(11)).foregroundStyle(.white.opacity(0.8))
             }
 
             if captureFlash {

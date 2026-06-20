@@ -35,9 +35,10 @@ struct MapScreen: View {
 
     private static let fallbackCenter = CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125)
     private static let styles: [(String, MapStyle, String)] = [
-        ("標準", .standard(elevation: .realistic), "map"),
+        // Apple の店POIを隠し、地図を控えめ(muted)にして情報量を軽くする
+        ("標準", .standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll), "map"),
         ("航空写真", .imagery(elevation: .realistic), "globe.americas.fill"),
-        ("ハイブリッド", .hybrid(elevation: .realistic), "map.fill")
+        ("ハイブリッド", .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll), "map.fill")
     ]
 
     /// 未所属ピン(Place に属さないピン)。
@@ -138,7 +139,7 @@ struct MapScreen: View {
                 }
             } label: {
                 Image(systemName: walk.isActive ? "figure.walk.motion" : "figure.walk")
-                    .font(.headline)
+                    .font(.az(17, .semibold))
                     .foregroundStyle(walk.isActive ? .white : .primary)
                     .frame(width: 44, height: 44)
                     .background(walk.isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.regularMaterial), in: Circle())
@@ -149,7 +150,7 @@ struct MapScreen: View {
                 Button { showImporter = true } label: { Label("データを読み込む", systemImage: "square.and.arrow.down") }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.headline).foregroundStyle(.primary)
+                    .font(.az(17, .semibold)).foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
                     .background(.regularMaterial, in: Circle()).shadow(radius: 2)
             }
@@ -161,7 +162,7 @@ struct MapScreen: View {
                 }
             } label: {
                 Image(systemName: "map")
-                    .font(.headline).foregroundStyle(.primary)
+                    .font(.az(17, .semibold)).foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
                     .background(.regularMaterial, in: Circle()).shadow(radius: 2)
             }
@@ -178,7 +179,7 @@ struct MapScreen: View {
                                 longitude: currentCoordinate.longitude)
             } label: {
                 Image(systemName: "plus")
-                    .font(.title2.weight(.semibold)).foregroundStyle(.white)
+                    .font(.az(22, .semibold)).foregroundStyle(.white)
                     .frame(width: 56, height: 56).background(.tint, in: Circle()).shadow(radius: 4)
             }
         }
@@ -189,7 +190,7 @@ struct MapScreen: View {
     private func circleButton(systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.headline).foregroundStyle(.primary)
+                .font(.az(17, .semibold)).foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .background(.regularMaterial, in: Circle())
                 .shadow(radius: 2)
@@ -321,7 +322,7 @@ private struct PinMarker: View {
                         Image(uiImage: image).resizable().scaledToFill()
                     } else {
                         Image(systemName: category.symbolName)
-                            .font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                            .font(.az(18, .bold)).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(category.tint)
                     }
@@ -333,7 +334,7 @@ private struct PinMarker: View {
                 .overlay(alignment: .topTrailing) {
                     if badge > 1 {
                         Text("\(badge)")
-                            .font(.caption2.bold()).foregroundStyle(.white)
+                            .font(.az(11, .bold)).foregroundStyle(.white)
                             .padding(5).background(.red, in: Circle())
                             .overlay(Circle().stroke(.white, lineWidth: 1.5))
                             .offset(x: 4, y: -4)

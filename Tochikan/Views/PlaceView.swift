@@ -54,10 +54,10 @@ struct PlaceView: View {
 
             if let address = place.location.formattedAddress {
                 Label(address, systemImage: "mappin.and.ellipse")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.az(15)).foregroundStyle(.secondary)
             }
             Text("\(activePins(place).count) 件の記録")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.az(13)).foregroundStyle(.secondary)
         }
     }
 
@@ -77,7 +77,7 @@ struct PlaceView: View {
                                 .overlay(alignment: .topTrailing) {
                                     if isCover {
                                         Image(systemName: "star.fill")
-                                            .font(.system(size: 10)).foregroundStyle(.yellow)
+                                            .font(.az(10)).foregroundStyle(.yellow)
                                             .padding(3).background(.black.opacity(0.4), in: Circle())
                                     }
                                 }
@@ -105,12 +105,12 @@ struct PlaceView: View {
                         iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other)
                             .frame(width: 52, height: 52)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(pin.displayName).font(.subheadline.bold())
+                            Text(pin.displayName).font(.az(15, .bold))
                             if !pin.comment.isEmpty {
-                                Text(pin.comment).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text(pin.comment).font(.az(12)).foregroundStyle(.secondary).lineLimit(2)
                             }
                             Text(pin.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption2).foregroundStyle(.secondary)
+                                .font(.az(11)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -151,9 +151,9 @@ struct PlaceView: View {
                             iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other)
                                 .frame(width: 44, height: 44)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(pin.displayName).font(.subheadline)
+                                Text(pin.displayName).font(.az(15))
                                 Text(pin.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption2).foregroundStyle(.secondary)
+                                    .font(.az(11)).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "plus.circle.fill").foregroundStyle(.tint)

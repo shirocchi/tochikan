@@ -50,14 +50,14 @@ struct PinDetailView: View {
                         pin.updatedAt = Date()
                     } label: {
                         Image(systemName: pin.isFavorite ? "heart.fill" : "heart")
-                            .font(.footnote)
+                            .font(.az(13))
                             .foregroundStyle(pin.isFavorite ? .red : .primary)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: shareText(pin)) {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.footnote)
+                            .font(.az(13))
                             .foregroundStyle(.primary)
                     }
                 }
@@ -144,14 +144,14 @@ struct PinDetailView: View {
                     }
                 } label: {
                     Text((pin.category ?? .other).label)
-                        .font(.caption.bold()).foregroundStyle(.white)
+                        .font(.az(12, .bold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).padding(.vertical, 6)
                         .background(.black, in: Capsule())
                 }
 
                 if !pin.comment.isEmpty {
                     Text(pin.comment)
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.az(15)).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
 
@@ -161,7 +161,7 @@ struct PinDetailView: View {
                     editingTitle = true
                 } label: {
                     Text(pin.displayName)
-                        .font(.title.bold())
+                        .font(.az(28, .bold))
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.center)
                 }
@@ -174,9 +174,9 @@ struct PinDetailView: View {
                             Button { pin.tags.removeAll { $0 == tag }; pin.updatedAt = Date() } label: {
                                 HStack(spacing: 3) {
                                     Text("#\(tag)")
-                                    Image(systemName: "xmark.circle.fill").font(.caption2).foregroundStyle(.secondary)
+                                    Image(systemName: "xmark.circle.fill").font(.az(11)).foregroundStyle(.secondary)
                                 }
-                                .font(.caption)
+                                .font(.az(12))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(.quaternary, in: Capsule())
                             }
@@ -184,7 +184,7 @@ struct PinDetailView: View {
                         }
                         Button { tagDraft = ""; addingTag = true } label: {
                             Image(systemName: "plus")
-                                .font(.caption)
+                                .font(.az(12))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(.quaternary, in: Capsule())
                         }
@@ -195,7 +195,7 @@ struct PinDetailView: View {
 
                 if let meaning = pin.flowerMeaning, !meaning.isEmpty {
                     Label(meaning, systemImage: "leaf")
-                        .font(.subheadline)
+                        .font(.az(15))
                         .foregroundStyle(.green)
                         .multilineTextAlignment(.center)
                 }
@@ -205,7 +205,7 @@ struct PinDetailView: View {
                         PlaceView(placeId: place.id)
                     } label: {
                         Label(place.name.isEmpty ? "この場所のページ" : place.name, systemImage: "mappin.circle.fill")
-                            .font(.subheadline)
+                            .font(.az(15))
                     }
                     .padding(.top, 2)
                 }
@@ -226,10 +226,10 @@ struct PinDetailView: View {
                 // ── メタ情報
                 VStack(spacing: 6) {
                     Label(pin.location.formattedAddress ?? "住所取得中…", systemImage: "mappin.and.ellipse")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.az(13)).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Text("記録日: \(pin.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.az(12)).foregroundStyle(.secondary)
                 }
                 .padding(.top, 4)
 
@@ -286,14 +286,14 @@ struct PinDetailView: View {
                     .overlay(alignment: .topTrailing) {
                         if isCover {
                             Image(systemName: "star.fill")
-                                .font(.system(size: 10)).foregroundStyle(.yellow)
+                                .font(.az(10)).foregroundStyle(.yellow)
                                 .padding(3).background(.black.opacity(0.4), in: Circle())
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if unit.isPair {
                             Image(systemName: "person.crop.rectangle.badge.plus")
-                                .font(.system(size: 9))
+                                .font(.az(9))
                                 .padding(3)
                                 .background(.black.opacity(0.5), in: Circle())
                                 .foregroundStyle(.white)
@@ -316,7 +316,7 @@ struct PinDetailView: View {
                 pin.updatedAt = Date()
             } label: {
                 Label("この写真をアイコンにする", systemImage: "star")
-                    .font(.subheadline)
+                    .font(.az(15))
             }
         }
     }
@@ -349,10 +349,10 @@ struct PinDetailView: View {
                 HStack(spacing: 14) {
                     VinylRecordView(isPlaying: isPlaying, labelImage: coverImage, size: 88)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(clip.title ?? "環境音").font(.subheadline.bold())
-                        Text("\(Int(clip.duration))秒").font(.caption).foregroundStyle(.secondary)
+                        Text(clip.title ?? "環境音").font(.az(15, .bold))
+                        Text("\(Int(clip.duration))秒").font(.az(12)).foregroundStyle(.secondary)
                         Text(isPlaying ? "再生中…" : "タップで再生")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.az(11)).foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
@@ -369,7 +369,7 @@ struct PinDetailView: View {
             HStack(spacing: 6) {
                 ForEach(tags, id: \.self) { tag in
                     Text("#\(tag)")
-                        .font(.caption)
+                        .font(.az(12))
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.quaternary, in: Capsule())
                 }
@@ -380,7 +380,7 @@ struct PinDetailView: View {
     @ViewBuilder
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.bold()).foregroundStyle(.secondary)
+            Text(title).font(.az(15, .bold)).foregroundStyle(.secondary)
             content()
         }
     }
