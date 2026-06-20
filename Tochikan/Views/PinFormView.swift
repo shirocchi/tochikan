@@ -439,18 +439,20 @@ struct PinFormView: View {
     /// 開閉を1回のアニメで確定(チラつき防止のため単一の駆動値を使う)。
     private func setFinder(open: Bool) {
         finderOpen = open
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
-            finderProgress = open ? 1 : 0
-        }
         if open {
             suppressFinderPreview = false
             prepareFinderPreview()
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                finderProgress = 1
+            }
         } else {
-            suppressFinderPreview = true
-            camera.stop()
+            // 閉じる間もカメラは動かしたままフェードアウト(残像防止)。収納後に停止。
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                finderProgress = 0
+            }
             Task {
-                try? await Task.sleep(nanoseconds: 260_000_000)
-                suppressFinderPreview = false
+                try? await Task.sleep(nanoseconds: 380_000_000)
+                if !finderOpen { camera.stop() }
             }
         }
     }
