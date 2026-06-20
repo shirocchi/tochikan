@@ -487,7 +487,8 @@ struct PinFormView: View {
         let cornerRadius: CGFloat = lerp(20, 38, smoothed)
         let topPadding = panelTopPadding(safeTop: safeTop, progress: progress)
         let islandPocketHeight: CGFloat = lerp(0, max(44, safeTop - 12), smoothed)
-        let viewfinderOpacity = min(max(progress / 0.18, 0), 1)   // 開き始めとほぼ同時に表示
+        // 黒パネルがある程度展開してから(progress 0.5〜0.8)カメラ映像をフェードイン
+        let viewfinderOpacity = min(max((progress - 0.5) / 0.3, 0), 1)
 
         return ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
