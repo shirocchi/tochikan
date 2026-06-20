@@ -1,0 +1,78 @@
+name: Tochikan
+options:
+  bundleIdPrefix: com.tochikan
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+
+targets:
+  Tochikan:
+    type: application
+    platform: iOS
+    sources:
+      - Tochikan
+      - Shared
+    dependencies:
+      - target: TochikanWidgets
+    info:
+      path: Tochikan/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)"
+        CFBundleExecutable: "$(EXECUTABLE_NAME)"
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: "$(PRODUCT_NAME)"
+        CFBundlePackageType: "$(PRODUCT_BUNDLE_PACKAGE_TYPE)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.tochikan.app
+            CFBundleURLSchemes:
+              - tochikan
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSRequiresIPhoneOS: true
+        NSLocationWhenInUseUsageDescription: "街歩き中に気づいた場所を現在地に記録するために使います。"
+        NSCameraUsageDescription: "場所の写真を記録するために使います。"
+        NSPhotoLibraryUsageDescription: "場所に写真を添付するために使います。"
+        NSMicrophoneUsageDescription: "場所の環境音(蝉の音や街の喧騒など)を記録するために使います。"
+        NSPhotoLibraryAddUsageDescription: "記録した写真をカメラロールに保存するために使います。"
+        NSSupportsLiveActivities: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
+        UILaunchScreen: {}
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: 1
+        PRODUCT_BUNDLE_IDENTIFIER: com.tochikan.app
+        # 実機インストール用の署名(自動署名)
+        DEVELOPMENT_TEAM: BU2PH2UTNS
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+
+  TochikanWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - TochikanWidgets
+      - Shared
+    info:
+      path: TochikanWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Tochikan
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: 1
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.tochikan.app.widgets
+        DEVELOPMENT_TEAM: BU2PH2UTNS
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Tochikan

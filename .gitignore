@@ -1,0 +1,12 @@
+# Xcode / build
+.DS_Store
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+
+# xcodegen で生成(project.yml が真実の源)
+Tochikan.xcodeproj/
+
+# macOS
+.AppleDouble
