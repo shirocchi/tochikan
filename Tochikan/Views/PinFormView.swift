@@ -175,7 +175,7 @@ struct PinFormView: View {
                 if finderProgress > 0.6 {
                     HStack { Spacer(); zoomRail }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .offset(y: 110)
+                        .offset(y: proxy.size.height * 0.16)   // カメラコントロール付近(右下寄り)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
@@ -662,28 +662,27 @@ struct PinFormView: View {
 
     /// 右端の純正風ズームルーラー(見た目)。目盛り+黄色の数値。
     private var zoomRail: some View {
-        let tickCount = 41
+        let tickCount = 35
         let centerIndex = tickCount / 2
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             Text(String(format: "%.1f×", zoomValue))
-                .font(.az(18, .bold))
+                .font(.az(12, .bold))
                 .foregroundStyle(.yellow)
 
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 ForEach(0..<tickCount, id: \.self) { i in
                     let major = i % 5 == 0
                     Rectangle()
-                        .fill(i == centerIndex ? Color.yellow : Color.white.opacity(major ? 0.85 : 0.4))
-                        .frame(width: i == centerIndex ? 18 : (major ? 14 : 9), height: 1.6)
+                        .fill(i == centerIndex ? Color.yellow : Color.white.opacity(major ? 0.9 : 0.45))
+                        .frame(width: i == centerIndex ? 14 : (major ? 11 : 7), height: 1.4)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .frame(width: 40, height: 230)
-            .padding(.vertical, 10)
-            .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .offset(x: 22)   // 右端から少しはみ出して"縁から浮く"見た目
+            .frame(width: 30, height: 180)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .padding(.trailing, 4)
+        .padding(.trailing, 8)   // 端で切れないよう内側に
     }
 
     private var shutterButton: some View {
