@@ -9,24 +9,31 @@ struct RootTabView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             MapScreen()
-                .tabItem { Label(AppTab.map.title, systemImage: AppTab.map.systemImage) }
+                .tabItem { tabIcon(.map) }
                 .tag(AppTab.map)
 
             NavigationStack {
                 CalendarHomeView()
             }
-            .tabItem { Label(AppTab.calendar.title, systemImage: AppTab.calendar.systemImage) }
+            .tabItem { tabIcon(.calendar) }
             .tag(AppTab.calendar)
 
             NavigationStack {
                 NotesHomeView()
             }
-            .tabItem { Label(AppTab.notes.title, systemImage: AppTab.notes.systemImage) }
+            .tabItem { tabIcon(.notes) }
             .tag(AppTab.notes)
         }
         .onChange(of: router.captureRequested) { _, requested in
             if requested { selectedTab = .map }
         }
+    }
+
+    /// iOS 26 の純正タブバーはラベルを共通フォント(851H)にできないため、
+    /// 文字を出さずアイコンのみにする(名前は VoiceOver 用に保持)。
+    private func tabIcon(_ tab: AppTab) -> some View {
+        Image(systemName: tab.systemImage)
+            .accessibilityLabel(tab.title)
     }
 }
 

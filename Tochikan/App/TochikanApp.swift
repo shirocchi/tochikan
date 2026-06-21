@@ -21,6 +21,7 @@ struct TochikanApp: App {
 
     init() {
         AppFont.register()
+        AppFont.configureUIKitAppearance()   // ナビ/タブのタイトルも共通フォントに
     }
 
     var body: some Scene {
