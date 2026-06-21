@@ -660,31 +660,45 @@ struct PinFormView: View {
         .background(.regularMaterial, in: Capsule())
     }
 
-    /// 右端の純正風ズームルーラー(見た目)。目盛り+黄色の数値。
+    /// iOS純正カメラコントロール風ズームルーラー(縦長パネル+精細目盛り+中央黄色インジケータ)。
     private var zoomRail: some View {
-        let tickCount = 35
-        let centerIndex = tickCount / 2
-        return HStack(spacing: 8) {
+        let tickCount = 49
+        let panelW: CGFloat = 60
+        let panelH: CGFloat = 300
+        return HStack(spacing: 6) {
+            // 中央(現在値)の数値 — 黄色
             Text(String(format: "%.1f×", zoomValue))
-                .font(.az(12, .bold))
+                .font(.az(14, .bold))
                 .foregroundStyle(.yellow)
 
-            VStack(spacing: 3) {
-                ForEach(0..<tickCount, id: \.self) { i in
-                    let major = i % 5 == 0
-                    Rectangle()
-                        .fill(i == centerIndex ? Color.yellow : Color.white.opacity(major ? 0.9 : 0.45))
-                        .frame(width: i == centerIndex ? 14 : (major ? 11 : 7), height: 1.4)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+            ZStack(alignment: .trailing) {
+                // 縁に接続する縦長パネル(左角だけ丸く・右辺はフラット)
+                UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 28,
+                                       bottomTrailingRadius: 0, topTrailingRadius: 0, style: .continuous)
+                    .fill(.black.opacity(0.82))
+                    .frame(width: panelW, height: panelH)
+
+                // 精細な目盛り
+                VStack(spacing: 0) {
+                    ForEach(0..<tickCount, id: \.self) { i in
+                        let major = i % 6 == 0
+                        Rectangle()
+                            .fill(Color.white.opacity(major ? 0.85 : 0.35))
+                            .frame(width: major ? 13 : 8, height: 1.2)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    }
                 }
+                .frame(width: panelW, height: panelH)
+                .padding(.trailing, 12)
+
+                // 中央の黄色インジケータ線(現在値の位置)
+                Rectangle()
+                    .fill(.yellow)
+                    .frame(width: 20, height: 2)
+                    .padding(.trailing, 10)
             }
-            .frame(width: 30, height: 180)
-            .padding(.vertical, 12)
-            .padding(.leading, 18)
-            .padding(.trailing, 12)
-            .background(EdgeFlarePanel().fill(.black.opacity(0.88)))   // 右端に接続する台形
+            .frame(width: panelW, height: panelH)
         }
-        // trailing padding 無し → パネル右辺が画面の縁にぴったり接続
     }
 
     private var shutterButton: some View {
