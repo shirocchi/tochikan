@@ -63,6 +63,7 @@ struct PinFormView: View {
     @State private var cameraReveal: CGFloat        // カメラ映像の出現(黒パネルと分離)
     @State private var dragBaseProgress: CGFloat = 0
     @State private var isFinderDragging = false
+    @State private var selectedPreset: InstantCameraSession.CamPreset = .wide1x
     @Namespace private var recordNamespace
 
     init(mode: PinFormMode, startsFinderOpen: Bool = false, onDismiss: (() -> Void)? = nil) {
@@ -168,7 +169,16 @@ struct PinFormView: View {
                     progress: finderProgress
                 )
                 VStack { Spacer(); commentInput }
-                VStack { Spacer(); bottomBar }
+                VStack {
+                    Spacer()
+                    if finderProgress > 0.6 {
+                        presetSelector
+                            .padding(.bottom, 12)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    bottomBar
+                }
+                .animation(.spring(response: 0.4, dampingFraction: 0.85), value: finderProgress > 0.6)
 
                 if captureFlash { Color.white.ignoresSafeArea() }
             }
@@ -649,6 +659,38 @@ struct PinFormView: View {
         }
         .padding(4)
         .background(.regularMaterial, in: Capsule())
+    }
+
+    /// Apple純正のカメラコントロール風セレクタ(暗い半透明カプセル+選択ハイライト)。
+    private var presetSelector: some View {
+        HStack(spacing: 2) {
+            presetButton(.front, "前")
+            presetButton(.ultraWide, "0.5×")
+            presetButton(.wide1x, "1×")
+            presetButton(.wide2x, "2×")
+        }
+        .padding(5)
+        .background(.ultraThinMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
+        .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+    }
+
+    private func presetButton(_ p: InstantCameraSession.CamPreset, _ label: String) -> some View {
+        let selected = selectedPreset == p
+        return Button {
+            selectedPreset = p
+            camera.applyPreset(p)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } label: {
+            Text(label)
+                .font(.az(selected ? 14 : 12, selected ? .bold : .regular))
+                .foregroundStyle(selected ? .yellow : .white)
+                .frame(width: selected ? 46 : 38, height: 34)
+                .background(selected ? Color.white.opacity(0.16) : .clear, in: Capsule())
+                .animation(.snappy(duration: 0.2), value: selected)
+        }
+        .buttonStyle(.plain)
     }
 
     private var shutterButton: some View {
