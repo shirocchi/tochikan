@@ -19,6 +19,11 @@ struct PlaceDTO: Codable {
     var location: PlaceLocation
     var category: String?
     var coverPhotoId: UUID?
+    var source: String?
+    var mapItemIdentifier: String?
+    var pointOfInterestCategory: String?
+    var phoneNumber: String?
+    var urlString: String?
 }
 
 struct PinDTO: Codable {

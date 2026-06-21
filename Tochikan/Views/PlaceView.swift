@@ -56,6 +56,16 @@ struct PlaceView: View {
                 Label(address, systemImage: "mappin.and.ellipse")
                     .font(.az(15)).foregroundStyle(.secondary)
             }
+            if let phoneNumber = place.phoneNumber, !phoneNumber.isEmpty {
+                Label(phoneNumber, systemImage: "phone")
+                    .font(.az(15)).foregroundStyle(.secondary)
+            }
+            if let urlString = place.urlString, let url = URL(string: urlString) {
+                Link(destination: url) {
+                    Label("Webサイト", systemImage: "safari")
+                        .font(.az(15))
+                }
+            }
             Text("\(activePins(place).count) 件の記録")
                 .font(.az(13)).foregroundStyle(.secondary)
         }

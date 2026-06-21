@@ -12,7 +12,10 @@ enum DataPortability {
 
         let placeDTOs = places.map { p in
             PlaceDTO(id: p.id, authorId: p.authorId, createdAt: p.createdAt, updatedAt: p.updatedAt,
-                     name: p.name, location: p.location, category: p.category?.rawValue, coverPhotoId: p.coverPhotoId)
+                     name: p.name, location: p.location, category: p.category?.rawValue, coverPhotoId: p.coverPhotoId,
+                     source: p.source.rawValue, mapItemIdentifier: p.mapItemIdentifier,
+                     pointOfInterestCategory: p.pointOfInterestCategory, phoneNumber: p.phoneNumber,
+                     urlString: p.urlString)
         }
         let pinDTOs = pins.map { pin in
             PinDTO(
@@ -56,6 +59,11 @@ enum DataPortability {
             place.updatedAt = p.updatedAt
             place.category = p.category.flatMap(PinCategory.init(rawValue:))
             place.coverPhotoId = p.coverPhotoId
+            place.source = p.source.flatMap(PlaceSource.init(rawValue:)) ?? .manual
+            place.mapItemIdentifier = p.mapItemIdentifier
+            place.pointOfInterestCategory = p.pointOfInterestCategory
+            place.phoneNumber = p.phoneNumber
+            place.urlString = p.urlString
             context.insert(place)
             placeById[p.id] = place
         }

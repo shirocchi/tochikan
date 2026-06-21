@@ -14,6 +14,15 @@ enum PinKind: String, Codable, CaseIterable {
     case memo         // 種類不明の受け皿(default)
 }
 
+/// Place がどの情報源で作られた/確定されたか。
+enum PlaceSource: String, Codable {
+    case manual
+    case nearbyPin
+    case mapKitSuggested
+    case mapKitConfirmed
+    case aiSuggested
+}
+
 /// 場所の大分類。基本は AI が付与し、その場で人が直せる(`LabelSource` で由来を記録)。
 enum PinCategory: String, Codable, CaseIterable {
     case food         // 飲食(店・カフェ・屋台)

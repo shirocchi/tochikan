@@ -21,6 +21,13 @@ final class Place {
     var name: String = ""                       // 店名・場所名
     var location: PlaceLocation = PlaceLocation(latitude: 0, longitude: 0)  // 代表座標
     var category: PinCategory?
+    var source: PlaceSource = PlaceSource.manual
+
+    // MapKit 由来の事実情報。感想や料理ジャンルは Note / user tags 側で扱う。
+    var mapItemIdentifier: String?
+    var pointOfInterestCategory: String?
+    var phoneNumber: String?
+    var urlString: String?
 
     // 代表写真。所属 Pin 群の写真の中から選んだ Photo.id(緩い参照)。nil なら自動選択。
     var coverPhotoId: UUID?
