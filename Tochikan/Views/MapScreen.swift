@@ -118,6 +118,7 @@ struct MapScreen: View {
         .onAppear {
             locationManager.requestAuthorizationAndStart()
             softDeleteEmptyPlaces()
+            handleCaptureRequestIfNeeded()
         }
         .onChange(of: locationManager.currentLocation) { _, newValue in
             centerOnUserIfNeeded(newValue)
@@ -130,12 +131,7 @@ struct MapScreen: View {
             if walk.isActive { walk.setCount(count - walkBaseline) }
         }
         .onChange(of: router.captureRequested) { _, requested in
-            if requested {
-                formStartsFinderOpen = true
-                formMode = .new(latitude: currentCoordinate.latitude,
-                                longitude: currentCoordinate.longitude)
-                router.captureRequested = false
-            }
+            if requested { handleCaptureRequestIfNeeded() }
         }
         .onChange(of: activeSheet) { _, new in
             // シート(詳細/Place)で代表写真を変えた可能性 → 閉じたら読み直す
@@ -227,6 +223,14 @@ struct MapScreen: View {
                 .background(.regularMaterial, in: Circle())
                 .shadow(radius: 2)
         }
+    }
+
+    private func handleCaptureRequestIfNeeded() {
+        guard router.captureRequested else { return }
+        formStartsFinderOpen = true
+        formMode = .new(latitude: currentCoordinate.latitude,
+                        longitude: currentCoordinate.longitude)
+        router.captureRequested = false
     }
 
     @ViewBuilder

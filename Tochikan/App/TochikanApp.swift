@@ -20,12 +20,12 @@ struct TochikanApp: App {
     @State private var walk = WalkSession()
 
     init() {
-        AppFont.register()   // Azeret Mono を登録
+        AppFont.register()
     }
 
     var body: some Scene {
         WindowGroup {
-            MapScreen()
+            RootTabView()
                 .environment(\.font, .az(16))   // 全体の既定フォント
                 .environment(router)
                 .environment(walk)
