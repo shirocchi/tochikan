@@ -42,7 +42,7 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
 
         // ② 内カメ / 0.5× / 1× / 2× の切替ピッカー
         let picker = AVCaptureIndexPicker("カメラ", symbolName: "camera.aperture",
-                                          localizedIndexTitles: ["内", "0.5×", "1×", "2×"])
+                                          localizedIndexTitles: ["👤", "0.5×", "1×", "2×"])
         picker.selectedIndex = CamPreset.wide1x.rawValue
         picker.setActionQueue(queue) { [weak self] index in
             if let preset = CamPreset(rawValue: index) { self?.applyPresetSync(preset) }
@@ -85,6 +85,11 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
 
     /// カメラコントロールのプリセット(内カメ / 0.5× / 1× / 2×)。
     enum CamPreset: Int, CaseIterable { case front = 0, ultraWide, wide1x, wide2x }
+
+    /// 画面のセレクタからプリセットを適用(キューに載せて実行)。
+    func applyPreset(_ p: CamPreset) {
+        queue.async { [self] in applyPresetSync(p) }
+    }
 
     private func applyPresetSync(_ p: CamPreset) {
         session.beginConfiguration()
