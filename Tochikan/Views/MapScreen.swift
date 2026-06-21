@@ -104,17 +104,12 @@ struct MapScreen: View {
             .mapControls { MapCompass() }       // コンパスは地図上に表示
             .ignoresSafeArea()
             .overlay(alignment: .bottomTrailing) { controls }
-
-            if let mode = formMode {
-                PinFormView(mode: mode, startsFinderOpen: formStartsFinderOpen) {
-                    dismissForm()
-                }
-                .ignoresSafeArea()
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .zIndex(10)
+        }
+        .fullScreenCover(item: $formMode) { mode in
+            PinFormView(mode: mode, startsFinderOpen: formStartsFinderOpen) {
+                dismissForm()
             }
         }
-        .animation(.spring(response: 0.44, dampingFraction: 0.88), value: formMode?.id)
         .onAppear {
             locationManager.requestAuthorizationAndStart()
             softDeleteEmptyPlaces()
