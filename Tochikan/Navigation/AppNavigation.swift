@@ -33,13 +33,11 @@ enum AppTab: String, Hashable, CaseIterable {
 enum AppSheet: Identifiable, Hashable {
     case pinDetail(pinId: UUID)   // ボトムシート詳細(下スクロールで詳細情報)
     case place(placeId: UUID)     // 場所のページ(Place単位)
-    case pinForm(PinFormMode)     // 記録/編集(共有画面)
 
     var id: String {
         switch self {
         case .pinDetail(let pinId): return "detail-\(pinId)"
         case .place(let placeId):   return "place-\(placeId)"
-        case .pinForm(let mode):    return "form-\(mode.id)"
         }
     }
 }

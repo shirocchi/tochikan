@@ -233,7 +233,6 @@ struct MapScreen: View {
         switch sheet {
         case .pinDetail(let pinId): NavigationStack { PinDetailView(pinId: pinId) }
         case .place(let placeId):   NavigationStack { PlaceView(placeId: placeId) }
-        case .pinForm(let mode):    PinFormView(mode: mode)
         }
     }
 
