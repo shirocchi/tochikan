@@ -171,9 +171,11 @@ struct PinFormView: View {
                 VStack { Spacer(); commentInput }
                 VStack { Spacer(); bottomBar }
 
-                // 右端の純正風ズームルーラー
+                // 右端の純正風ズームルーラー(ファインダーより下の白い領域・右端)
                 if finderProgress > 0.6 {
                     HStack { Spacer(); zoomRail }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .offset(y: 110)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
