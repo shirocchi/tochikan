@@ -28,14 +28,14 @@ struct AILabelSuggestion {
 ///   - 非対応端末:Vision framework の基礎分類、または手入力
 ///   - 将来の記事化など重い生成:Claude API 等(Language Model protocol で差し替え)
 protocol LabelSuggesting {
-    /// 写真データとコメントからラベルを提案する。
-    func suggestLabels(imageData: Data?, comment: String) async throws -> AILabelSuggestion
+    /// 追加された写真データ全体とコメントからラベルを提案する。
+    func suggestLabels(imageDataList: [Data], comment: String) async throws -> AILabelSuggestion
 }
 
 /// 仮実装。AI 未接続でもアプリが動くようにするためのもの。
 /// 常に「種類不明」寄りの安全な値を返す。
 struct StubLabeler: LabelSuggesting {
-    func suggestLabels(imageData: Data?, comment: String) async throws -> AILabelSuggestion {
+    func suggestLabels(imageDataList: [Data], comment: String) async throws -> AILabelSuggestion {
         AILabelSuggestion(category: .other, tags: [], title: nil, flowerMeaning: nil)
     }
 }

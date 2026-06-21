@@ -41,7 +41,7 @@ struct GeneratedLabel {
 
 @available(iOS 26.0, *)
 struct FoundationModelsLabeler: LabelSuggesting {
-    func suggestLabels(imageData: Data?, comment: String) async throws -> AILabelSuggestion {
+    func suggestLabels(imageDataList: [Data], comment: String) async throws -> AILabelSuggestion {
         let logger = Logger(subsystem: "com.tochikan.app", category: "AI")
         let model = SystemLanguageModel.default
         switch model.availability {
@@ -50,25 +50,39 @@ struct FoundationModelsLabeler: LabelSuggesting {
         case .unavailable(let reason):
             // 非対応端末・Apple Intelligence未有効・モデル未DL等。安全側(種類不明)で返す。
             logger.log("FoundationModels: UNAVAILABLE reason=\(String(describing: reason), privacy: .public)")
-            return AILabelSuggestion(category: .other, tags: [], title: nil)
+            return AILabelSuggestion(category: .other, tags: [], title: nil, flowerMeaning: nil)
         }
 
         let instructions = Instructions("""
-        あなたは街歩きアプリのアシスタントです。ユーザーが街で気づいた場所のメモから、\
-        場所のカテゴリ・特徴を表す短いタグ・短いタイトルを推定します。日本語で簡潔に答えてください。
+        あなたは街歩きアプリのアシスタントです。ユーザーが街で気づいた場所のメモと、\
+        追加された写真全体から、場所のカテゴリ・特徴を表す短いタグ・短いタイトルを推定します。\
+        複数写真がある場合は1枚だけに引っ張られず、全体の共通点・流れ・主役を見てください。\
+        ASCII・ドット・フィルム調などの見た目はアプリ内の撮影表現です。\
+        それ自体を「デジタルアート」「ASCIIアート」などの主題として扱わず、元の被写体や場所を推定してください。\
+        タグは検索やまとめに使う事実だけにしてください。感想・比喩・その人の感性はタグにせず、タイトルにも盛り込みすぎないでください。\
+        メモに「確定した場所」「MapKitカテゴリ」「住所」が含まれる場合、それはユーザーが選んだ事実として優先してください。\
+        日本語で簡潔に答えてください。
         """)
         let session = LanguageModelSession(instructions: instructions)
 
+        let imageCount = imageDataList.count
         let userPrompt = comment.isEmpty
-            ? "この場所について、写真があれば写真から、無ければ一般的な街歩きの記録として推定してください。"
-            : "次のメモと(あれば)写真から推定してください。メモ: \(comment)"
+            ? "この場所について、追加された写真\(imageCount)枚の全体から推定してください。"
+            : "次のメモと、追加された写真\(imageCount)枚の全体から推定してください。メモ: \(comment)"
 
         let response: LanguageModelSession.Response<GeneratedLabel>
         // iOS 27: 写真をプロンプトに添付して精度を上げる(画像入力)。
-        if #available(iOS 27.0, *), let imageData, let cgImage = Self.cgImage(from: imageData) {
+        if #available(iOS 27.0, *) {
+            let imagePrompts = imageDataList.enumerated().compactMap { index, data -> Prompt? in
+                guard let cgImage = Self.cgImage(from: data) else { return nil }
+                return Prompt {
+                    "写真\(index + 1)"
+                    Attachment(cgImage).label("photo_\(index + 1)")
+                }
+            }
             response = try await session.respond(generating: GeneratedLabel.self) {
                 userPrompt
-                Attachment(cgImage)
+                imagePrompts
             }
         } else {
             // 画像が無い / 非対応はメモのみで推論。
@@ -100,7 +114,8 @@ struct FoundationModelsLabeler: LabelSuggesting {
 
     #if canImport(UIKit)
     private static func cgImage(from data: Data) -> CGImage? {
-        UIImage(data: data)?.cgImage
+        guard let image = UIImage(data: data) else { return nil }
+        return ImageProcessing.downscaled(image, maxDimension: 1024).cgImage
     }
     #else
     private static func cgImage(from data: Data) -> CGImage? { nil }

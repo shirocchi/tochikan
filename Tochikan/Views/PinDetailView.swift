@@ -436,9 +436,8 @@ struct PinDetailView: View {
             pin.updatedAt = Date()
         }
         if pin.category == nil || titleNeedsWork(pin) {
-            let coverId = pin.coverPhotoId ?? (pin.photos ?? []).sorted { $0.order < $1.order }.first?.id
-            let data = coverId.flatMap { images[$0]?.jpegData(compressionQuality: 0.8) }
-            if let s = try? await LabelerFactory.make().suggestLabels(imageData: data, comment: pin.comment) {
+            let imageDataList = aiImageDataList(for: pin)
+            if let s = try? await LabelerFactory.make().suggestLabels(imageDataList: imageDataList, comment: pin.comment) {
                 pin.category = s.category
                 pin.categorySource = .ai
                 pin.tags = TagMerge.merge(pin.tags, s.tags)   // 人物名などを保持
@@ -451,15 +450,28 @@ struct PinDetailView: View {
 
     /// タイトル変更時など、AIにタグ・カテゴリ・花言葉を付け直してもらう。
     private func relabel(_ pin: Pin) async {
-        let coverId = pin.coverPhotoId ?? (pin.photos ?? []).sorted { $0.order < $1.order }.first?.id
-        let data = coverId.flatMap { images[$0]?.jpegData(compressionQuality: 0.8) }
+        let imageDataList = aiImageDataList(for: pin)
         let context = pin.aiTitle ?? pin.comment
-        if let s = try? await LabelerFactory.make().suggestLabels(imageData: data, comment: context) {
+        if let s = try? await LabelerFactory.make().suggestLabels(imageDataList: imageDataList, comment: context) {
             pin.category = s.category
             pin.categorySource = .ai
             pin.tags = TagMerge.merge(pin.tags, s.tags)
             if let fm = s.flowerMeaning { pin.flowerMeaning = fm }
             pin.updatedAt = Date()
+        }
+    }
+
+    private func aiImageDataList(for pin: Pin) -> [Data] {
+        var photos = (pin.photos ?? []).sorted { $0.order < $1.order }
+        if let coverPhotoId = pin.coverPhotoId,
+           let coverIndex = photos.firstIndex(where: { $0.id == coverPhotoId }) {
+            let coverPhoto = photos.remove(at: coverIndex)
+            photos.insert(coverPhoto, at: 0)
+        }
+
+        return photos.compactMap { photo in
+            if let data = MediaStore.load(photo.fileName) { return data }
+            return images[photo.id]?.jpegData(compressionQuality: 0.8)
         }
     }
 
