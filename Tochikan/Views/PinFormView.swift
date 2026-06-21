@@ -187,10 +187,12 @@ struct PinFormView: View {
             Task { await loadPickedPhotos(items) }
         }
         .onDisappear { camera.stop() }
-        // iPhoneの物理ボタン(音量/カメラコントロール)で撮影・起動
-        .onCameraCaptureEvent(isEnabled: true) { event in
-            if event.phase == .ended { onShutter() }
-        }
+        // 物理ボタン: primary(音量up+カメラコントロール)=撮影 / secondary(音量down)=スタイル(モード)切替
+        .onCameraCaptureEvent(
+            isEnabled: true,
+            primaryAction: { event in if event.phase == .ended { onShutter() } },
+            secondaryAction: { event in if event.phase == .ended { cycleStyle() } }
+        )
         .statusBarHidden(finderProgress > 0.05)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -666,6 +668,19 @@ struct PinFormView: View {
                 .frame(width: 44, height: 44)
                 .background(.regularMaterial, in: Circle())
         }
+    }
+
+    /// 音量down(secondary)でスタイル(撮影モード)を切替。
+    /// ※Apple純正Photographic Stylesは第三者非対応のため、当面はモード(通常/BeReal)を切替。
+    ///   将来、独自フィルターができたらここを差し替える。
+    private func cycleStyle() {
+        let modes: [CaptureMode] = [.normal, .bereal]
+        if let i = modes.firstIndex(of: captureMode) {
+            captureMode = modes[(i + 1) % modes.count]
+        } else {
+            captureMode = .normal
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     private func onShutter() {
