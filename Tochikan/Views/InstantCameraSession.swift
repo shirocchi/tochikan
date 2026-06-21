@@ -1,16 +1,18 @@
 import AVFoundation
 import UIKit
 
-/// ぴこり風インスタントカメラのセッション(単一カメラ・前後反転・フラッシュ)。
-final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
+/// ぴこり風インスタントカメラのセッション(単一カメラ・前後反転・フラッシュ・カメラコントロール)。
+final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureSessionControlsDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
     let preview = AVCaptureVideoPreviewLayer()
     private let output = AVCapturePhotoOutput()
     private var input: AVCaptureDeviceInput?
+    private var device: AVCaptureDevice?
     private var position: AVCaptureDevice.Position = .back
     var flashMode: AVCaptureDevice.FlashMode = .off
     private let queue = DispatchQueue(label: "tochikan.instantcam")
     private var completion: ((UIImage?) -> Void)?
+    private var controlsAdded = false
 
     static var isAvailable: Bool {
         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil
@@ -22,11 +24,27 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @unch
             session.sessionPreset = .photo
             setInput(.back)
             if session.canAddOutput(output) { session.addOutput(output) }
+            addCameraControls()
             session.commitConfiguration()
             preview.session = session
             preview.videoGravity = .resizeAspectFill
         }
     }
+
+    /// カメラコントロール(iPhone 16)にズームスライダーを登録。軽押し→スワイプでズーム。
+    private func addCameraControls() {
+        guard !controlsAdded, session.supportsControls, let device else { return }
+        session.setControlsDelegate(self, queue: queue)
+        let zoom = AVCaptureSystemZoomSlider(device: device)
+        if session.canAddControl(zoom) { session.addControl(zoom) }
+        controlsAdded = true
+    }
+
+    // AVCaptureSessionControlsDelegate(挙動はデフォルトで良いので空)
+    func sessionControlsDidBecomeActive(_ session: AVCaptureSession) {}
+    func sessionControlsWillEnterFullscreenAppearance(_ session: AVCaptureSession) {}
+    func sessionControlsWillExitFullscreenAppearance(_ session: AVCaptureSession) {}
+    func sessionControlsDidBecomeInactive(_ session: AVCaptureSession) {}
 
     private func setInput(_ pos: AVCaptureDevice.Position) {
         if let input { session.removeInput(input) }
@@ -35,6 +53,7 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @unch
               session.canAddInput(inp) else { return }
         session.addInput(inp)
         input = inp
+        self.device = device
         position = pos
         if let c = preview.connection, c.isVideoMirroringSupported {
             c.automaticallyAdjustsVideoMirroring = false
