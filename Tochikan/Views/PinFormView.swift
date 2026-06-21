@@ -175,7 +175,7 @@ struct PinFormView: View {
                 if finderProgress > 0.6 {
                     HStack { Spacer(); zoomRail }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .offset(y: proxy.size.height * 0.16)   // カメラコントロール付近(右下寄り)
+                        .offset(y: proxy.size.height * 0.24)   // カメラコントロール付近(右下・約76%)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
@@ -679,10 +679,12 @@ struct PinFormView: View {
                 }
             }
             .frame(width: 30, height: 180)
-            .padding(.vertical, 8)
-            .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.vertical, 12)
+            .padding(.leading, 18)
+            .padding(.trailing, 12)
+            .background(EdgeFlarePanel().fill(.black.opacity(0.88)))   // 右端に接続する台形
         }
-        .padding(.trailing, 8)   // 端で切れないよう内側に
+        // trailing padding 無し → パネル右辺が画面の縁にぴったり接続
     }
 
     private var shutterButton: some View {
@@ -1149,6 +1151,26 @@ struct PinFormView: View {
             pin.location = filled
             pin.updatedAt = Date()
         }
+    }
+}
+
+/// 右端に接続する滑らかな台形パネル(右辺はフラット=画面の縁、左辺はすぼまる)。
+struct EdgeFlarePanel: Shape {
+    var taper: CGFloat = 24      // 左側を上下それぞれ縮める量
+    var curve: CGFloat = 16      // 角の滑らかさ
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.maxX, y: r.minY))                 // 右上(縁)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))             // 右下(縁・フラット)
+        p.addCurve(to: CGPoint(x: r.minX, y: r.maxY - taper),     // → 左下(内側・上げる)
+                   control1: CGPoint(x: r.maxX - curve, y: r.maxY),
+                   control2: CGPoint(x: r.minX, y: r.maxY - taper + curve))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + taper))      // 左辺
+        p.addCurve(to: CGPoint(x: r.maxX, y: r.minY),             // → 右上へ
+                   control1: CGPoint(x: r.minX, y: r.minY + taper - curve),
+                   control2: CGPoint(x: r.maxX - curve, y: r.minY))
+        p.closeSubpath()
+        return p
     }
 }
 
