@@ -4,6 +4,7 @@ import PhotosUI
 import CoreLocation
 import AVFoundation
 import AudioToolbox
+import AVKit
 
 /// 記録/編集フォーム(new/edit 共有)。
 ///
@@ -186,6 +187,10 @@ struct PinFormView: View {
             Task { await loadPickedPhotos(items) }
         }
         .onDisappear { camera.stop() }
+        // iPhoneの物理ボタン(音量/カメラコントロール)で撮影・起動
+        .onCameraCaptureEvent(isEnabled: true) { event in
+            if event.phase == .ended { onShutter() }
+        }
         .statusBarHidden(finderProgress > 0.05)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
