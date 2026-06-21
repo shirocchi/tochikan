@@ -63,7 +63,6 @@ struct PinFormView: View {
     @State private var cameraReveal: CGFloat        // カメラ映像の出現(黒パネルと分離)
     @State private var dragBaseProgress: CGFloat = 0
     @State private var isFinderDragging = false
-    @State private var selectedPreset: InstantCameraSession.CamPreset = .wide1x
     @Namespace private var recordNamespace
 
     init(mode: PinFormMode, startsFinderOpen: Bool = false, onDismiss: (() -> Void)? = nil) {
@@ -169,15 +168,7 @@ struct PinFormView: View {
                     progress: finderProgress
                 )
                 VStack { Spacer(); commentInput }
-                VStack {
-                    Spacer()
-                    if finderProgress > 0.5 {
-                        presetSelector
-                            .padding(.bottom, 10)
-                            .transition(.opacity)
-                    }
-                    bottomBar
-                }
+                VStack { Spacer(); bottomBar }
 
                 if captureFlash { Color.white.ignoresSafeArea() }
             }
@@ -658,32 +649,6 @@ struct PinFormView: View {
         }
         .padding(4)
         .background(.regularMaterial, in: Capsule())
-    }
-
-    /// 常時表示のカメラプリセット選択(👤 / 0.5× / 1× / 2×)。
-    private var presetSelector: some View {
-        HStack(spacing: 6) {
-            presetButton(.front, "👤")
-            presetButton(.ultraWide, "0.5×")
-            presetButton(.wide1x, "1×")
-            presetButton(.wide2x, "2×")
-        }
-        .padding(5)
-        .background(.black.opacity(0.4), in: Capsule())
-    }
-
-    private func presetButton(_ p: InstantCameraSession.CamPreset, _ label: String) -> some View {
-        Button {
-            selectedPreset = p
-            camera.applyPreset(p)
-        } label: {
-            Text(label)
-                .font(.az(13, selectedPreset == p ? .bold : .regular))
-                .foregroundStyle(selectedPreset == p ? .black : .white)
-                .frame(width: 40, height: 30)
-                .background(selectedPreset == p ? AnyShapeStyle(.white) : AnyShapeStyle(.clear), in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private var shutterButton: some View {
