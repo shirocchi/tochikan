@@ -2,17 +2,26 @@ import AVFoundation
 import UIKit
 
 /// ぴこり風インスタントカメラのセッション(単一カメラ・前後反転・フラッシュ・カメラコントロール)。
-final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureSessionControlsDelegate, @unchecked Sendable {
+final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureSessionControlsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
     let preview = AVCaptureVideoPreviewLayer()
     private let output = AVCapturePhotoOutput()
+    private let videoOutput = AVCaptureVideoDataOutput()
     private var input: AVCaptureDeviceInput?
     private var device: AVCaptureDevice?
     private var position: AVCaptureDevice.Position = .back
     var flashMode: AVCaptureDevice.FlashMode = .off
+    var onFilmPresetChange: ((FilmPreset) -> Void)?
+    var onAsciiFrameChange: ((String) -> Void)?
+    var onDitherPreviewFrameChange: ((UIImage?) -> Void)?
     private let queue = DispatchQueue(label: "tochikan.instantcam")
     private var completion: ((UIImage?) -> Void)?
     private var controlsAdded = false
+    private var filmPicker: AVCaptureIndexPicker?
+    private var selectedFilmPreset: FilmPreset = .standard
+    private var selectedFilmGrainAmount = FilmPreset.defaultGrainAmount
+    private var lastAsciiFrameAt: CFAbsoluteTime = 0
+    private var lastDitherPreviewFrameAt: CFAbsoluteTime = 0
 
     static var isAvailable: Bool {
         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil
@@ -24,6 +33,15 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
             session.sessionPreset = .photo
             setInput(.back)
             if session.canAddOutput(output) { session.addOutput(output) }
+            if session.canAddOutput(videoOutput) {
+                videoOutput.alwaysDiscardsLateVideoFrames = true
+                videoOutput.videoSettings = [
+                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+                ]
+                videoOutput.setSampleBufferDelegate(self, queue: queue)
+                session.addOutput(videoOutput)
+                syncVideoOutputConnection(mirrored: position == .front)
+            }
             addCameraControls()
             session.commitConfiguration()
             preview.session = session
@@ -48,6 +66,22 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
             if let preset = CamPreset(rawValue: index) { self?.applyPresetSync(preset) }
         }
         if session.canAddControl(picker) { session.addControl(picker) }
+
+        // ③ フィルム調。Camera Control 側の選択を画面UIと撮影処理へ同期する。
+        let filmPicker = AVCaptureIndexPicker("フィルム", symbolName: "camera.filters",
+                                              localizedIndexTitles: FilmPreset.cameraControlTitles)
+        filmPicker.selectedIndex = selectedFilmPreset.rawValue
+        filmPicker.setActionQueue(queue) { [weak self] index in
+            guard let self, let preset = FilmPreset(rawValue: index) else { return }
+            selectedFilmPreset = preset
+            DispatchQueue.main.async { [weak self] in
+                self?.onFilmPresetChange?(preset)
+            }
+        }
+        if session.canAddControl(filmPicker) {
+            session.addControl(filmPicker)
+            self.filmPicker = filmPicker
+        }
 
         controlsAdded = true
     }
@@ -74,6 +108,18 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
             c.automaticallyAdjustsVideoMirroring = false
             c.isVideoMirrored = mirrored
         }
+        syncVideoOutputConnection(mirrored: mirrored)
+    }
+
+    private func syncVideoOutputConnection(mirrored: Bool) {
+        guard let connection = videoOutput.connection(with: .video) else { return }
+        if connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = mirrored
+        }
     }
 
     private func setZoomSync(_ factor: CGFloat) {
@@ -89,6 +135,25 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
     /// 画面のセレクタからプリセットを適用(キューに載せて実行)。
     func applyPreset(_ p: CamPreset) {
         queue.async { [self] in applyPresetSync(p) }
+    }
+
+    func setFilmPreset(_ preset: FilmPreset) {
+        queue.async { [self] in
+            selectedFilmPreset = preset
+            filmPicker?.selectedIndex = preset.rawValue
+            if !preset.isDithered {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onDitherPreviewFrameChange?(nil)
+                }
+            }
+        }
+    }
+
+    func setFilmGrainAmount(_ amount: Double) {
+        queue.async { [self] in
+            selectedFilmGrainAmount = min(1, max(0, amount))
+            lastDitherPreviewFrameAt = 0
+        }
     }
 
     private func applyPresetSync(_ p: CamPreset) {
@@ -143,5 +208,78 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
         let c = completion
         completion = nil
         DispatchQueue.main.async { c?(image) }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput,
+                       didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        let preset = selectedFilmPreset
+        if preset == .ascii {
+            let now = CFAbsoluteTimeGetCurrent()
+            guard now - lastAsciiFrameAt > 0.16 else { return }
+            lastAsciiFrameAt = now
+            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+                  let frame = Self.asciiFrame(from: pixelBuffer) else {
+                return
+            }
+            DispatchQueue.main.async { [weak self] in
+                self?.onAsciiFrameChange?(frame)
+            }
+            return
+        }
+
+        guard preset.isDithered else { return }
+        let grainAmount = selectedFilmGrainAmount
+        let now = CFAbsoluteTimeGetCurrent()
+        guard now - lastDitherPreviewFrameAt > 0.12 else { return }
+        lastDitherPreviewFrameAt = now
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+              let frame = preset.ditherPreviewFrame(from: pixelBuffer, grainAmount: grainAmount) else {
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onDitherPreviewFrameChange?(frame)
+        }
+    }
+
+    private static let asciiPalette = Array(" .,:;irsXA253hMHGS#9B&@")
+
+    private static func asciiFrame(from pixelBuffer: CVPixelBuffer) -> String? {
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA,
+              let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+            return nil
+        }
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let bytes = baseAddress.assumingMemoryBound(to: UInt8.self)
+        let columns = 96
+        let rows = 62
+        var lines: [String] = []
+        lines.reserveCapacity(rows)
+
+        for row in 0..<rows {
+            let y = min(height - 1, row * height / rows + height / rows / 2)
+            var line = ""
+            line.reserveCapacity(columns)
+            for column in 0..<columns {
+                let x = min(width - 1, column * width / columns + width / columns / 2)
+                let offset = y * bytesPerRow + x * 4
+                let blue = Double(bytes[offset])
+                let green = Double(bytes[offset + 1])
+                let red = Double(bytes[offset + 2])
+                let luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+                let adjusted = min(1, max(0, pow(luminance, 0.82) * 1.08 - 0.03))
+                let index = min(asciiPalette.count - 1, max(0, Int(adjusted * Double(asciiPalette.count - 1))))
+                line.append(asciiPalette[index])
+            }
+            lines.append(line)
+        }
+
+        return lines.joined(separator: "\n")
     }
 }
