@@ -14,6 +14,7 @@ targets:
       - Shared
     dependencies:
       - target: TochikanWidgets
+      - target: TochikanCapture
     info:
       path: Tochikan/Info.plist
       properties:
@@ -71,6 +72,45 @@ targets:
         TARGETED_DEVICE_FAMILY: 1
         GENERATE_INFOPLIST_FILE: NO
         PRODUCT_BUNDLE_IDENTIFIER: com.tochikan.app.widgets
+        DEVELOPMENT_TEAM: BU2PH2UTNS
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Tochikan
+
+  TochikanCapture:
+    type: extensionkit-extension
+    platform: iOS
+    sources:
+      - TochikanCapture
+      - Shared
+      # アプリ本物のフィルムカメラ体験(モデル非依存)を拡張でも使う
+      - path: Tochikan/Views/FilmFinder.swift
+      - path: Tochikan/Views/InstantCameraView.swift
+      - path: Tochikan/Views/InstantCameraSession.swift
+      - path: Tochikan/Views/InstantFrame.swift
+      - path: Tochikan/Views/Font+Azeret.swift
+      - path: Tochikan/Services/ImageProcessing.swift
+      - path: Tochikan/Resources/AzeretMono-Regular.ttf
+      - path: Tochikan/Resources/AzeretMono-Medium.ttf
+      - path: Tochikan/Resources/AzeretMono-Bold.ttf
+      - path: Tochikan/Resources/851H-kktt_004.ttf
+    info:
+      path: TochikanCapture/Info.plist
+      properties:
+        CFBundleDisplayName: Tochikan
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSCameraUsageDescription: "ロックを開かずにその場で場所の写真を記録するために使います。"
+        NSLocationWhenInUseUsageDescription: "記録した写真に現在地を添えるために使います。"
+        EXAppExtensionAttributes:
+          EXExtensionPointIdentifier: com.apple.securecapture
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: 1
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.tochikan.app.capture
         DEVELOPMENT_TEAM: BU2PH2UTNS
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "0.1.0"

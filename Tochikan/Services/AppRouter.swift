@@ -4,6 +4,6 @@ import Observation
 @MainActor
 @Observable
 final class AppRouter {
-    /// Live Activity / ウィジェットから「撮る」が押されたら true。
+    /// Live Activity / ウィジェットから「撮る」が押されたら true(フィルムfinderを開いて開始)。
     var captureRequested = false
 }

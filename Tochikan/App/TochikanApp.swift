@@ -7,7 +7,7 @@ struct TochikanApp: App {
     /// 将来 CloudKit 同期を入れるときは ModelConfiguration に
     /// `cloudKitDatabase:` を足すだけ(モデルは CloudKit 互換済み)。
     let container: ModelContainer = {
-        let schema = Schema([Place.self, Pin.self, Photo.self, AudioClip.self])
+        let schema = Schema([Walk.self, Place.self, Pin.self, Photo.self, AudioClip.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {
             return try ModelContainer(for: schema, configurations: [config])
@@ -18,6 +18,7 @@ struct TochikanApp: App {
 
     @State private var router = AppRouter()
     @State private var walk = WalkSession()
+    @State private var locationManager = LocationManager()
 
     init() {
         AppFont.register()
@@ -30,6 +31,7 @@ struct TochikanApp: App {
                 .environment(\.font, .az(16))   // 全体の既定フォント
                 .environment(router)
                 .environment(walk)
+                .environment(locationManager)
                 .onOpenURL { url in
                     if url.scheme == AppDeepLink.scheme, url.host == "capture" {
                         router.captureRequested = true

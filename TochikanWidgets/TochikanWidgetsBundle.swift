@@ -5,5 +5,6 @@ import SwiftUI
 struct TochikanWidgetsBundle: WidgetBundle {
     var body: some Widget {
         WalkLiveActivity()
+        CaptureControl()
     }
 }

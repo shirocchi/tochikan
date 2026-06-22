@@ -15,16 +15,12 @@ struct MapScreen: View {
     private var places: [Place]
 
     @Environment(WalkSession.self) private var walk
-    @Environment(AppRouter.self) private var router
+    @Environment(LocationManager.self) private var locationManager
 
-    @State private var locationManager = LocationManager()
     @State private var camera: MapCameraPosition = .automatic
     @State private var walkBaseline = 0
     @State private var activeSheet: AppSheet?
     @State private var hasCenteredOnUser = false
-    @State private var visibleCenter: CLLocationCoordinate2D?
-    @State private var formMode: PinFormMode?
-    @State private var formStartsFinderOpen = false
     @State private var coverImages: [UUID: UIImage] = [:]   // pin.id -> cover
     @State private var placeCovers: [UUID: UIImage] = [:]   // place.id -> cover
     @State private var mapStyleIndex = 0
@@ -38,7 +34,6 @@ struct MapScreen: View {
     @State private var showImporter = false
     @State private var portMessage: String?
 
-    private static let fallbackCenter = CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125)
     private static let styles: [(String, MapStyle, String)] = [
         // Apple の店POIを隠し、地図を控えめ(muted)にして情報量を軽くする
         ("標準", .standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll), "map"),
@@ -110,28 +105,12 @@ struct MapScreen: View {
             .ignoresSafeArea()
             .overlay(alignment: .bottomTrailing) { controls }
         }
-        .fullScreenCover(item: $formMode) { mode in
-            PinFormView(mode: mode, startsFinderOpen: formStartsFinderOpen) {
-                dismissForm()
-            }
-        }
-        .onAppear {
-            locationManager.requestAuthorizationAndStart()
-            softDeleteEmptyPlaces()
-            handleCaptureRequestIfNeeded()
-        }
         .onChange(of: locationManager.currentLocation) { _, newValue in
             centerOnUserIfNeeded(newValue)
-        }
-        .onMapCameraChange(frequency: .continuous) { ctx in
-            visibleCenter = ctx.region.center
         }
         .task(id: pins.count) { await loadCovers() }
         .onChange(of: pins.count) { _, count in
             if walk.isActive { walk.setCount(count - walkBaseline) }
-        }
-        .onChange(of: router.captureRequested) { _, requested in
-            if requested { handleCaptureRequestIfNeeded() }
         }
         .onChange(of: activeSheet) { _, new in
             // シート(詳細/Place)で代表写真を変えた可能性 → 閉じたら読み直す
@@ -154,13 +133,12 @@ struct MapScreen: View {
 
     private var controls: some View {
         VStack(spacing: 14) {
-            // 街歩きモード(Live Activity 開始/終了)
+            // 街歩きモード(Live Activity 開始/終了 + Walk レコードの作成/確定)
             Button {
                 if walk.isActive {
-                    walk.end()
+                    endWalk()
                 } else {
-                    walkBaseline = pins.count
-                    walk.start()
+                    startWalk()
                 }
             } label: {
                 Image(systemName: walk.isActive ? "figure.walk.motion" : "figure.walk")
@@ -216,14 +194,6 @@ struct MapScreen: View {
         }
     }
 
-    private func handleCaptureRequestIfNeeded() {
-        guard router.captureRequested else { return }
-        formStartsFinderOpen = true
-        formMode = .new(latitude: currentCoordinate.latitude,
-                        longitude: currentCoordinate.longitude)
-        router.captureRequested = false
-    }
-
     @ViewBuilder
     private func sheetContent(for sheet: AppSheet) -> some View {
         switch sheet {
@@ -257,10 +227,6 @@ struct MapScreen: View {
 
     // MARK: - ロジック
 
-    private var currentCoordinate: CLLocationCoordinate2D {
-        locationManager.currentLocation?.coordinate ?? visibleCenter ?? Self.fallbackCenter
-    }
-
     private var activePlaces: [Place] {
         places.filter { !activePins(in: $0).isEmpty }
     }
@@ -269,24 +235,34 @@ struct MapScreen: View {
         pins.filter { $0.assignedPlaceId == place.id && $0.deletedAt == nil }
     }
 
-    private func dismissForm() {
-        formMode = nil
-        formStartsFinderOpen = false
-        softDeleteEmptyPlaces()
-        Task { await loadCovers() }
+    // MARK: - 街歩きセッション(Walk)の開始/終了
+
+    private func startWalk() {
+        walkBaseline = pins.count
+        let record = Walk(authorId: LocalIdentity.current)
+        context.insert(record)
+        try? context.save()
+        walk.activeWalkId = record.id
+        walk.start()
     }
 
-    private func softDeleteEmptyPlaces() {
-        let now = Date()
-        var changed = false
-        for place in places where activePins(in: place).isEmpty {
-            place.deletedAt = now
-            place.updatedAt = now
-            changed = true
-        }
-        if changed {
+    private func endWalk() {
+        if let id = walk.activeWalkId,
+           let record = try? context.fetch(
+               FetchDescriptor<Walk>(predicate: #Predicate { $0.id == id })
+           ).first {
+            let now = Date()
+            // 記録が1件も無い街歩きはセッションとして残さない。
+            if record.activePins.isEmpty {
+                record.deletedAt = now
+            } else {
+                record.endedAt = now
+            }
+            record.updatedAt = now
             try? context.save()
         }
+        walk.activeWalkId = nil
+        walk.end()
     }
 
     private func centerOnUserIfNeeded(_ location: CLLocation?) {

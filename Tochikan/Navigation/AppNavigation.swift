@@ -7,16 +7,20 @@ import Foundation
 //   - 記録・詳細・編集は当面マップ上にシートで出す。
 
 /// 最上位タブ。
+/// `.capture` は画面を持たないアクション専用タブ。選択させず、押下時に
+/// 地図へ戻して記録フォームを開く(RootTabView で選択をインターセプト)。
 enum AppTab: String, Hashable, CaseIterable {
     case map
     case calendar
     case notes
+    case capture
 
     var title: String {
         switch self {
         case .map: "地図"
         case .calendar: "カレンダー"
         case .notes: "ノート"
+        case .capture: "記録"
         }
     }
 
@@ -25,6 +29,7 @@ enum AppTab: String, Hashable, CaseIterable {
         case .map: "map"
         case .calendar: "calendar"
         case .notes: "book.pages"
+        case .capture: "plus"
         }
     }
 }

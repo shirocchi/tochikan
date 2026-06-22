@@ -10,6 +10,10 @@ final class WalkSession {
     private(set) var activity: Activity<WalkActivityAttributes>?
     var isActive: Bool { activity != nil }
 
+    /// 進行中の Walk レコードの id。SwiftData への作成/確定は context を持つ MapScreen 側で行い、
+    /// 記録フォーム(PinFormView)はこの id を見て新規ピンを街歩きに自動所属させる。
+    var activeWalkId: UUID?
+
     func start() {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, activity == nil else { return }
         let attributes = WalkActivityAttributes(title: "街歩き中")
