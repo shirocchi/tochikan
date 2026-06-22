@@ -26,7 +26,7 @@ struct InstantCaptureScreen: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color(.systemBackground).ignoresSafeArea()
 
             VStack(spacing: 12) {
                 FilmViewfinder(
@@ -81,8 +81,8 @@ struct InstantCaptureScreen: View {
     private var shutterButton: some View {
         Button { shoot() } label: {
             ZStack {
-                Circle().stroke(.white, lineWidth: 4).frame(width: 72, height: 72)
-                Circle().fill(.white).frame(width: 58, height: 58)
+                Circle().stroke(.primary, lineWidth: 4).frame(width: 72, height: 72)
+                Circle().fill(.primary).frame(width: 58, height: 58)
             }
         }
     }
@@ -91,9 +91,9 @@ struct InstantCaptureScreen: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.az(20))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
-                .background(.ultraThinMaterial, in: Circle())
+                .background(.regularMaterial, in: Circle())
         }
     }
 
