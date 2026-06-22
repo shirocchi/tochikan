@@ -35,9 +35,10 @@ struct MapPlaceCandidate: Identifiable, Sendable {
 enum MapPlaceLookupService {
     static func candidates(near coordinate: CLLocationCoordinate2D,
                            radiusMeters: CLLocationDistance = 150,
-                           limit: Int = 8) async -> [MapPlaceCandidate] {
+                           limit: Int = 25) async -> [MapPlaceCandidate] {
         let request = MKLocalPointsOfInterestRequest(center: coordinate, radius: radiusMeters)
-        request.pointOfInterestFilter = MKPointOfInterestFilter(including: searchableCategories)
+        // カテゴリで絞らず、半径内の POI を全部拾う(目的の店が漏れないように)。
+        request.pointOfInterestFilter = .includingAll
 
         do {
             let response = try await MKLocalSearch(request: request).start()
@@ -51,8 +52,6 @@ enum MapPlaceLookupService {
             return []
         }
     }
-
-    private static let searchableCategories: [MKPointOfInterestCategory] = PinCategory.searchableMapKitCategories.compactMap(\.mapKitCategory)
 
     private static func candidate(from item: MKMapItem,
                                   origin: CLLocation,

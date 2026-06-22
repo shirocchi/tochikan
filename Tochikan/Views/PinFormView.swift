@@ -552,7 +552,7 @@ struct PinFormView: View {
                                 groupTarget = .pin(pin.id)
                             }
                         }
-                        ForEach(mapCandidates.prefix(4)) { candidate in
+                        ForEach(mapCandidates) { candidate in
                             groupingChip(
                                 title: candidate.chipTitle,
                                 selected: groupTarget == .mapPlace(candidate.id)
