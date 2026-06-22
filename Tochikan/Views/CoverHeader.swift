@@ -5,11 +5,15 @@ struct CoverHeader: View {
     let image: UIImage?
     let category: PinCategory
     var size: CGFloat = 84
+    var isDithered = false
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image)
+                    .interpolation(isDithered ? .none : .high)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 Image(systemName: category.symbolName)
                     .font(.az(28)).foregroundStyle(.white)

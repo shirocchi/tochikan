@@ -25,6 +25,7 @@ enum PlaceSource: String, Codable {
 
 /// 場所の大分類。基本は AI が付与し、その場で人が直せる(`LabelSource` で由来を記録)。
 enum PinCategory: String, Codable, CaseIterable {
+    // App-owned broad categories kept for existing data and Tochikan-specific labels.
     case food         // 飲食(店・カフェ・屋台)
     case shop         // 買い物
     case scenery      // 景観・眺め
@@ -34,6 +35,93 @@ enum PinCategory: String, Codable, CaseIterable {
     case street       // 通り・路地そのものの雰囲気
     case person       // 人物(写っている人)
     case other
+
+    // MapKit MKPointOfInterestCategory coverage. These raw values intentionally stay
+    // app-level camelCase; the MKPOICategory* raw strings live in PinCategory+MapKit.
+    case animalService
+    case airport
+    case airportTerminal
+    case amusementPark
+    case aquarium
+    case atm
+    case automotiveDealership
+    case automotiveRepair
+    case bakery
+    case bank
+    case baseball
+    case basketball
+    case beach
+    case beauty
+    case bowling
+    case brewery
+    case cafe
+    case campground
+    case carRental
+    case castle
+    case commercialVehicleDealership
+    case conventionCenter
+    case distillery
+    case evCharger
+    case fairground
+    case fireStation
+    case fishing
+    case fitnessCenter
+    case foodMarket
+    case fortress
+    case gasStation
+    case golf
+    case goKart
+    case hiking
+    case hospital
+    case hotel
+    case informationBooth
+    case kayaking
+    case landmark
+    case laundry
+    case library
+    case mailbox
+    case marina
+    case miniGolf
+    case motorbikeDealership
+    case movieTheater
+    case museum
+    case musicVenue
+    case nationalMonument
+    case nationalPark
+    case nightlife
+    case park
+    case parking
+    case pharmacy
+    case picnicArea
+    case planetarium
+    case police
+    case postOffice
+    case publicTransport
+    case rangerStation
+    case restArea
+    case restaurant
+    case restroom
+    case rockClimbing
+    case rvPark
+    case scenicView
+    case school
+    case skatePark
+    case skating
+    case skiing
+    case soccer
+    case spa
+    case stadium
+    case store
+    case surfing
+    case swimming
+    case tennis
+    case theater
+    case ticketOffice
+    case university
+    case visitorCenter
+    case winery
+    case volleyball
+    case zoo
 }
 
 /// 写真の撮影スタイル。BeReal 風の前後同時撮影をペアで表現する。

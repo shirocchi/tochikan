@@ -51,6 +51,10 @@ final class Pin {
     // 代表写真(1ピン内の複数写真からカバーに選んだ Photo.id)。nil なら先頭を使う。
     var coverPhotoId: UUID?
 
+    // 所属Placeの安定参照。SwiftData relationship の再代入が不安定な場面でもIDで扱えるようにする。
+    var placeId: UUID?
+    var placeDetached: Bool = false
+
     // 所属する場所(店)。単発の気づきは nil。inverse は Place.pins。
     var place: Place?
 
@@ -67,5 +71,18 @@ final class Pin {
         self.location = location
         self.comment = comment
         self.perspective = perspective
+    }
+}
+
+extension Pin {
+    var assignedPlaceId: UUID? {
+        if let placeId { return placeId }
+        if placeDetached { return nil }
+        return place?.id
+    }
+
+    func rememberPlace(_ place: Place?) {
+        placeId = place?.id
+        placeDetached = place == nil
     }
 }

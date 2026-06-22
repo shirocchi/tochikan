@@ -34,16 +34,9 @@ struct MapPlaceCandidate: Identifiable, Sendable {
 
 enum MapPlaceLookupService {
     static func candidates(near coordinate: CLLocationCoordinate2D,
-                           radiusMeters: CLLocationDistance = 90,
-                           limit: Int = 5) async -> [MapPlaceCandidate] {
-        let request = MKLocalSearch.Request(naturalLanguageQuery: "店 レストラン カフェ")
-        request.region = MKCoordinateRegion(
-            center: coordinate,
-            latitudinalMeters: radiusMeters * 2,
-            longitudinalMeters: radiusMeters * 2
-        )
-        request.regionPriority = .required
-        request.resultTypes = .pointOfInterest
+                           radiusMeters: CLLocationDistance = 150,
+                           limit: Int = 8) async -> [MapPlaceCandidate] {
+        let request = MKLocalPointsOfInterestRequest(center: coordinate, radius: radiusMeters)
         request.pointOfInterestFilter = MKPointOfInterestFilter(including: searchableCategories)
 
         do {
@@ -59,17 +52,7 @@ enum MapPlaceLookupService {
         }
     }
 
-    private static let searchableCategories: [MKPointOfInterestCategory] = [
-        .restaurant,
-        .cafe,
-        .bakery,
-        .foodMarket,
-        .store,
-        .nightlife,
-        .museum,
-        .library,
-        .park
-    ]
+    private static let searchableCategories: [MKPointOfInterestCategory] = PinCategory.searchableMapKitCategories.compactMap(\.mapKitCategory)
 
     private static func candidate(from item: MKMapItem,
                                   origin: CLLocation,
@@ -103,17 +86,7 @@ enum MapPlaceLookupService {
     }
 
     private static func pinCategory(for category: MKPointOfInterestCategory?) -> PinCategory? {
-        switch category {
-        case .restaurant, .cafe, .bakery, .foodMarket, .nightlife:
-            return .food
-        case .store:
-            return .shop
-        case .museum, .library:
-            return .culture
-        case .park:
-            return .nature
-        default:
-            return nil
-        }
+        guard let category else { return nil }
+        return PinCategory(mapKitRawValue: category.rawValue)
     }
 }

@@ -13,14 +13,14 @@ enum DataPortability {
         let placeDTOs = places.map { p in
             PlaceDTO(id: p.id, authorId: p.authorId, createdAt: p.createdAt, updatedAt: p.updatedAt,
                      name: p.name, location: p.location, category: p.category?.rawValue, coverPhotoId: p.coverPhotoId,
-                     source: p.source.rawValue, mapItemIdentifier: p.mapItemIdentifier,
+                     source: inferredSource(for: p), mapItemIdentifier: p.mapItemIdentifier,
                      pointOfInterestCategory: p.pointOfInterestCategory, phoneNumber: p.phoneNumber,
                      urlString: p.urlString)
         }
         let pinDTOs = pins.map { pin in
             PinDTO(
                 id: pin.id, authorId: pin.authorId, createdAt: pin.createdAt, updatedAt: pin.updatedAt,
-                placeId: pin.place?.id, location: pin.location, comment: pin.comment,
+                placeId: pin.assignedPlaceId, location: pin.location, comment: pin.comment,
                 kind: pin.kind.rawValue, category: pin.category?.rawValue, tags: pin.tags,
                 aiTitle: pin.aiTitle, flowerMeaning: pin.flowerMeaning,
                 perspective: pin.perspective.rawValue, visibility: pin.visibility.rawValue,
@@ -51,7 +51,6 @@ enum DataPortability {
         let existingPinIds = Set(try context.fetch(FetchDescriptor<Pin>()).map { $0.id })
         let existingPlaceIds = Set(try context.fetch(FetchDescriptor<Place>()).map { $0.id })
 
-        var placeById: [UUID: Place] = [:]
         for p in bundle.places where !existingPlaceIds.contains(p.id) {
             let place = Place(name: p.name, location: p.location, authorId: p.authorId)
             place.id = p.id
@@ -59,13 +58,12 @@ enum DataPortability {
             place.updatedAt = p.updatedAt
             place.category = p.category.flatMap(PinCategory.init(rawValue:))
             place.coverPhotoId = p.coverPhotoId
-            place.source = p.source.flatMap(PlaceSource.init(rawValue:)) ?? .manual
+            place.source = p.source.flatMap { PlaceSource(rawValue: $0)?.rawValue } ?? PlaceSource.manual.rawValue
             place.mapItemIdentifier = p.mapItemIdentifier
             place.pointOfInterestCategory = p.pointOfInterestCategory
             place.phoneNumber = p.phoneNumber
             place.urlString = p.urlString
             context.insert(place)
-            placeById[p.id] = place
         }
 
         var added = 0
@@ -83,7 +81,12 @@ enum DataPortability {
             pin.visibility = Visibility(rawValue: pd.visibility) ?? .private
             pin.isFavorite = pd.isFavorite
             pin.coverPhotoId = pd.coverPhotoId
-            if let pid = pd.placeId { pin.place = placeById[pid] }
+            if let pid = pd.placeId {
+                pin.placeId = pid
+                pin.placeDetached = false
+            } else {
+                pin.placeDetached = true
+            }
 
             for ph in pd.photos {
                 if let imgData = Data(base64Encoded: ph.dataBase64),
@@ -92,6 +95,7 @@ enum DataPortability {
                     photo.id = ph.id
                     photo.captureStyle = PhotoCaptureStyle(rawValue: ph.captureStyle) ?? .single
                     photo.pairId = ph.pairId
+                    photo.isDithered = ph.isDithered ?? false
                     photo.pin = pin
                     context.insert(photo)
                 }
@@ -118,6 +122,7 @@ enum DataPortability {
     private static func photoDTO(_ p: Photo) -> PhotoDTO? {
         guard let data = MediaStore.load(p.fileName) else { return nil }
         return PhotoDTO(id: p.id, captureStyle: p.captureStyle.rawValue, pairId: p.pairId,
+                        isDithered: p.isDithered,
                         order: p.order, width: p.width, height: p.height,
                         dataBase64: data.base64EncodedString())
     }
@@ -126,5 +131,11 @@ enum DataPortability {
         guard let data = MediaStore.load(a.fileName) else { return nil }
         return AudioDTO(id: a.id, order: a.order, duration: a.duration, title: a.title,
                         dataBase64: data.base64EncodedString())
+    }
+
+    private static func inferredSource(for place: Place) -> String {
+        let hasMapKitIdentity = !(place.mapItemIdentifier ?? "").isEmpty ||
+        !(place.pointOfInterestCategory ?? "").isEmpty
+        return hasMapKitIdentity ? PlaceSource.mapKitConfirmed.rawValue : PlaceSource.manual.rawValue
     }
 }

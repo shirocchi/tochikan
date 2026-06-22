@@ -51,6 +51,7 @@ struct PhotoDTO: Codable {
     var id: UUID
     var captureStyle: String
     var pairId: UUID?
+    var isDithered: Bool?
     var order: Int
     var width: Int
     var height: Int

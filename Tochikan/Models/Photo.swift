@@ -28,6 +28,7 @@ final class Photo {
     // BeReal 風の前後同時撮影。captureStyle で前面/背面、pairId で同じ撮影の2枚を結ぶ。
     var captureStyle: PhotoCaptureStyle = PhotoCaptureStyle.single
     var pairId: UUID?
+    var isDithered: Bool = false
 
     var pin: Pin?                        // inverse(Pin.photos)
 

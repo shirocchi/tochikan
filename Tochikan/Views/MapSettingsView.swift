@@ -4,7 +4,7 @@ import MapKit
 /// 地図の詳細設定(POIカテゴリ・交通量・muted)。設定は @AppStorage で永続化。
 struct MapSettingsView: View {
     @AppStorage("poiMode") private var poiMode = "custom"          // all / none / custom
-    @AppStorage("poiCustomCSV") private var poiCustomCSV = "publicTransport,park"
+    @AppStorage("poiCustomCSV") private var poiCustomCSV = "MKPOICategoryPublicTransport,MKPOICategoryPark"
     @AppStorage("mapTraffic") private var mapTraffic = false
     @AppStorage("mapMuted") private var mapMuted = true
     @Environment(\.dismiss) private var dismiss
@@ -45,7 +45,7 @@ struct MapSettingsView: View {
     }
 
     private func selected() -> Set<String> {
-        Set(poiCustomCSV.split(separator: ",").map(String.init))
+        Set(poiCustomCSV.split(separator: ",").compactMap { MapPOICatalog.canonicalRawValue(String($0)) })
     }
 
     private func binding(for raw: String) -> Binding<Bool> {
@@ -62,28 +62,20 @@ struct MapSettingsView: View {
 
 /// 街歩きで使いそうな POI カテゴリの一覧(rawValue と日本語ラベル)。
 enum MapPOICatalog {
-    static let items: [(raw: String, label: String)] = [
-        (MKPointOfInterestCategory.cafe.rawValue, "カフェ"),
-        (MKPointOfInterestCategory.restaurant.rawValue, "レストラン"),
-        (MKPointOfInterestCategory.bakery.rawValue, "パン屋"),
-        (MKPointOfInterestCategory.foodMarket.rawValue, "食料品店"),
-        (MKPointOfInterestCategory.store.rawValue, "店"),
-        (MKPointOfInterestCategory.nightlife.rawValue, "バー・ナイトライフ"),
-        (MKPointOfInterestCategory.museum.rawValue, "美術館・博物館"),
-        (MKPointOfInterestCategory.library.rawValue, "図書館"),
-        (MKPointOfInterestCategory.park.rawValue, "公園"),
-        (MKPointOfInterestCategory.nationalPark.rawValue, "国立公園"),
-        (MKPointOfInterestCategory.beach.rawValue, "ビーチ"),
-        (MKPointOfInterestCategory.publicTransport.rawValue, "駅・公共交通"),
-        (MKPointOfInterestCategory.hotel.rawValue, "ホテル"),
-        (MKPointOfInterestCategory.hospital.rawValue, "病院"),
-        (MKPointOfInterestCategory.pharmacy.rawValue, "薬局"),
-        (MKPointOfInterestCategory.gasStation.rawValue, "ガソリンスタンド"),
-        (MKPointOfInterestCategory.parking.rawValue, "駐車場"),
-        (MKPointOfInterestCategory.restroom.rawValue, "トイレ"),
-    ]
+    static let items: [(raw: String, label: String)] = PinCategory.mapKitCategories.compactMap { category in
+        guard let raw = category.mapKitRawValue else { return nil }
+        return (raw, category.label)
+    }
 
     static func categories(from csv: String) -> [MKPointOfInterestCategory] {
-        csv.split(separator: ",").map { MKPointOfInterestCategory(rawValue: String($0)) }
+        csv.split(separator: ",")
+            .compactMap { canonicalRawValue(String($0)) }
+            .map { MKPointOfInterestCategory(rawValue: $0) }
+    }
+
+    static func canonicalRawValue(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("MKPOICategory") { return trimmed }
+        return PinCategory(rawValue: trimmed)?.mapKitRawValue
     }
 }

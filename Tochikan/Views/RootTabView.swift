@@ -24,16 +24,48 @@ struct RootTabView: View {
             .tabItem { tabIcon(.notes) }
             .tag(AppTab.notes)
         }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory {
+            CaptureAccessoryButton {
+                selectedTab = .map
+                router.captureRequested = true
+            }
+        }
         .onChange(of: router.captureRequested) { _, requested in
             if requested { selectedTab = .map }
         }
     }
 
-    /// iOS 26 の純正タブバーはラベルを共通フォント(851H)にできないため、
-    /// 文字を出さずアイコンのみにする(名前は VoiceOver 用に保持)。
+    /// 下部は純正 TabView のまま、表示はアイコンだけにする。
     private func tabIcon(_ tab: AppTab) -> some View {
         Image(systemName: tab.systemImage)
             .accessibilityLabel(tab.title)
+    }
+}
+
+private struct CaptureAccessoryButton: View {
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    let action: () -> Void
+
+    private var isInline: Bool {
+        placement == .inline
+    }
+
+    var body: some View {
+        Button(action: action) {
+            if isInline {
+                Image(systemName: "plus")
+                    .font(.az(17, .bold))
+            } else {
+                Label("記録", systemImage: "plus")
+                    .font(.az(13, .bold))
+            }
+        }
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.regular)
+        .accessibilityLabel("記録")
     }
 }
 

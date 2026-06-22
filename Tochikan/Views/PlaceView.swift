@@ -10,12 +10,34 @@ struct PlaceView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query(filter: #Predicate<Place> { $0.deletedAt == nil },
+           sort: \Place.updatedAt, order: .reverse)
+    private var allPlaces: [Place]
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var allPins: [Pin]
     @State private var place: Place?
     @State private var photoImages: [UUID: UIImage] = [:]   // photo.id -> image
+    @State private var editorContext: PlaceEditorContext?
+    @State private var mergeTarget: MergeTarget?
+    @State private var editName = ""
+    @State private var editCategory: PinCategory = .other
+    @State private var editPhoneNumber = ""
+    @State private var editURLString = ""
+    @State private var editMapItemIdentifier = ""
+    @State private var editPointOfInterestCategory = ""
+    @State private var editSourceLabel = ""
 
     /// 後から組み込める範囲(手動操作なので少し広め)。
     private let addRadius: CLLocationDistance = 150
+
+    private struct PlaceEditorContext: Identifiable {
+        let placeId: UUID
+        var id: UUID { placeId }
+    }
+
+    private struct MergeTarget: Identifiable {
+        let placeId: UUID
+        var id: UUID { placeId }
+    }
 
     var body: some View {
         Group {
@@ -24,6 +46,7 @@ struct PlaceView: View {
                     CoverHeader(image: placeCoverImage(place), category: place.category ?? .other)
                     List {
                         headerSection(place)
+                        duplicateMergeSection(place)
                         iconSection(place)
                         recordsSection(place)
                         addNearbySection(place)
@@ -35,6 +58,31 @@ struct PlaceView: View {
         }
         .navigationTitle(place?.name.isEmpty == false ? place!.name : "場所")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let place {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("編集") { beginEditing(place) }
+                }
+            }
+        }
+        .sheet(item: $editorContext) { editorContext in
+            placeEditor(for: editorContext)
+        }
+        .confirmationDialog("重複Placeを統合しますか?", isPresented: Binding(get: {
+            mergeTarget != nil
+        }, set: { isPresented in
+            if !isPresented { mergeTarget = nil }
+        }), titleVisibility: .visible) {
+            if let mergeTarget, let place {
+                Button("この場所に統合", role: .destructive) {
+                    mergePlace(mergeTarget.placeId, into: place.id)
+                    self.mergeTarget = nil
+                }
+            }
+            Button("キャンセル", role: .cancel) { mergeTarget = nil }
+        } message: {
+            Text("候補Placeの記録をこのPlaceへ移し、候補Placeは非表示にします。")
+        }
         .task { await load() }
     }
 
@@ -71,6 +119,159 @@ struct PlaceView: View {
         }
     }
 
+    // MARK: - Place編集
+
+    private func beginEditing(_ place: Place) {
+        editName = place.name
+        editCategory = place.category ?? .other
+        editPhoneNumber = place.phoneNumber ?? ""
+        editURLString = place.urlString ?? ""
+        editMapItemIdentifier = place.mapItemIdentifier ?? ""
+        editPointOfInterestCategory = place.pointOfInterestCategory ?? ""
+        editSourceLabel = editMapItemIdentifier.isEmpty && editPointOfInterestCategory.isEmpty ? "手動" : "MapKit"
+        editorContext = PlaceEditorContext(placeId: place.id)
+    }
+
+    private func placeEditor(for editorContext: PlaceEditorContext) -> some View {
+        NavigationStack {
+            Form {
+                Section("基本") {
+                    TextField("場所名", text: $editName)
+                    Picker("カテゴリ", selection: $editCategory) {
+                        ForEach(PinCategory.allCases, id: \.self) { category in
+                            Label(category.label, systemImage: category.symbolName).tag(category)
+                        }
+                    }
+                }
+
+                Section("連絡先") {
+                    TextField("電話番号", text: $editPhoneNumber)
+                        .keyboardType(.phonePad)
+                    TextField("Webサイト", text: $editURLString)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+
+                if !editMapItemIdentifier.isEmpty || !editPointOfInterestCategory.isEmpty {
+                    Section("MapKit") {
+                        if !editMapItemIdentifier.isEmpty {
+                            LabeledContent("ID", value: editMapItemIdentifier)
+                        }
+                        if !editPointOfInterestCategory.isEmpty {
+                            LabeledContent("POI", value: editPointOfInterestCategory)
+                        }
+                        LabeledContent("作成元", value: editSourceLabel)
+                    }
+                }
+            }
+            .navigationTitle("場所を編集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("キャンセル") { self.editorContext = nil }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("保存") { savePlaceEdit(placeId: editorContext.placeId) }
+                }
+            }
+        }
+    }
+
+    private func savePlaceEdit(placeId: UUID) {
+        guard let place = fetchPlace(id: placeId) else { return }
+        place.name = editName.trimmingCharacters(in: .whitespacesAndNewlines)
+        place.category = editCategory
+        place.phoneNumber = trimmedOptional(editPhoneNumber)
+        place.urlString = trimmedOptional(editURLString)
+        place.updatedAt = Date()
+        try? context.save()
+        self.place = place
+        editorContext = nil
+    }
+
+    private func trimmedOptional(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    // MARK: - 重複Place統合
+
+    @ViewBuilder
+    private func duplicateMergeSection(_ place: Place) -> some View {
+        let duplicates = duplicatePlaces(for: place)
+        if !duplicates.isEmpty {
+            Section {
+                ForEach(duplicates) { duplicate in
+                    Button {
+                        mergeTarget = MergeTarget(placeId: duplicate.id)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: duplicate.category?.symbolName ?? "mappin.circle")
+                                .font(.az(16, .semibold))
+                                .foregroundStyle(duplicate.category?.tint ?? Color.secondary)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(duplicate.name.isEmpty ? "(名称未設定の場所)" : duplicate.name)
+                                    .font(.az(15))
+                                    .foregroundStyle(.primary)
+                                Text(mergeSubtitle(for: duplicate, into: place))
+                                    .font(.az(12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.triangle.merge")
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("重複候補")
+            } footer: {
+                Text("同じPOIと思われるPlaceをこの場所に統合できます")
+            }
+        }
+    }
+
+    private func duplicatePlaces(for place: Place) -> [Place] {
+        PlaceMatching.duplicatePlaces(for: place, in: allPlaces)
+    }
+
+    private func mergeSubtitle(for duplicate: Place, into place: Place) -> String {
+        let pinCount = activePins(duplicate).count
+        let distance = PlaceMatching.distance(from: place, to: duplicate)
+        return "\(pinCount)件 / \(Int(distance.rounded()))m"
+    }
+
+    private func mergePlace(_ duplicateId: UUID, into primaryId: UUID) {
+        guard let primary = fetchPlace(id: primaryId),
+              let duplicate = fetchPlace(id: duplicateId),
+              primary.id != duplicate.id else { return }
+
+        let now = Date()
+        for pin in activePins(duplicate) {
+            pin.rememberPlace(primary)
+            pin.updatedAt = now
+        }
+
+        if primary.category == nil { primary.category = duplicate.category }
+        if primary.mapItemIdentifier == nil { primary.mapItemIdentifier = duplicate.mapItemIdentifier }
+        if primary.pointOfInterestCategory == nil { primary.pointOfInterestCategory = duplicate.pointOfInterestCategory }
+        if primary.phoneNumber == nil { primary.phoneNumber = duplicate.phoneNumber }
+        if primary.urlString == nil { primary.urlString = duplicate.urlString }
+        if primary.coverPhotoId == nil { primary.coverPhotoId = duplicate.coverPhotoId }
+
+        primary.deletedAt = nil
+        primary.updatedAt = now
+        duplicate.deletedAt = now
+        duplicate.updatedAt = now
+
+        try? context.save()
+        place = primary
+        Task { await load() }
+    }
+
     // MARK: - アイコン選択
 
     @ViewBuilder
@@ -94,6 +295,7 @@ struct PlaceView: View {
                                 .onTapGesture {
                                     place.coverPhotoId = photo.id
                                     place.updatedAt = Date()
+                                    try? context.save()
                                 }
                         }
                     }
@@ -139,7 +341,9 @@ struct PlaceView: View {
         if activePins(place).isEmpty {
             place.deletedAt = now
             place.updatedAt = now
-            try? context.save()
+        }
+        try? context.save()
+        if place.deletedAt != nil {
             dismiss()
         }
     }
@@ -153,9 +357,8 @@ struct PlaceView: View {
             Section {
                 ForEach(nearby) { pin in
                     Button {
-                        pin.place = place
-                        pin.updatedAt = Date()
-                        place.updatedAt = Date()
+                        assign(pin, to: place)
+                        Task { await load() }
                     } label: {
                         HStack(spacing: 12) {
                             iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other)
@@ -182,7 +385,7 @@ struct PlaceView: View {
     private func nearbyLoosePins(_ place: Place) -> [Pin] {
         let origin = CLLocation(latitude: place.location.latitude, longitude: place.location.longitude)
         return allPins
-            .filter { $0.place == nil && $0.deletedAt == nil }
+            .filter { $0.assignedPlaceId == nil && $0.deletedAt == nil }
             .map { (pin: $0, dist: CLLocation(latitude: $0.location.latitude, longitude: $0.location.longitude).distance(from: origin)) }
             .filter { $0.dist <= addRadius }
             .sorted { $0.dist < $1.dist }
@@ -207,7 +410,9 @@ struct PlaceView: View {
     // MARK: - データ
 
     private func activePins(_ place: Place) -> [Pin] {
-        (place.pins ?? []).filter { $0.deletedAt == nil }.sorted { $0.createdAt > $1.createdAt }
+        allPins
+            .filter { $0.assignedPlaceId == place.id && $0.deletedAt == nil }
+            .sorted { $0.createdAt > $1.createdAt }
     }
 
     private func candidatePhotos(_ place: Place) -> [Photo] {
@@ -220,12 +425,38 @@ struct PlaceView: View {
     }
 
     private func currentCoverId(_ place: Place) -> UUID? {
-        PlaceGrouping.resolveCoverPhotoId(for: place)
+        let pins = activePins(place)
+        if let manual = place.coverPhotoId,
+           pins.contains(where: { pin in (pin.photos ?? []).contains { $0.id == manual } }) {
+            return manual
+        }
+
+        for pin in pins {
+            if let cover = pin.coverPhotoId { return cover }
+            if let first = (pin.photos ?? []).sorted(by: { $0.order < $1.order }).first {
+                return first.id
+            }
+        }
+        return nil
     }
 
     private func placeCoverImage(_ place: Place) -> UIImage? {
         guard let cid = currentCoverId(place) else { return nil }
         return photoImages[cid]
+    }
+
+    private func assign(_ pin: Pin, to place: Place) {
+        let now = Date()
+        pin.rememberPlace(place)
+        pin.updatedAt = now
+        place.deletedAt = nil
+        place.updatedAt = now
+        try? context.save()
+    }
+
+    private func fetchPlace(id: UUID) -> Place? {
+        let descriptor = FetchDescriptor<Place>(predicate: #Predicate { $0.id == id })
+        return try? context.fetch(descriptor).first
     }
 
     private func load() async {

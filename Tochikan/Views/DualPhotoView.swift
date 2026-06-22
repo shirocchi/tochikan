@@ -5,6 +5,8 @@ import SwiftUI
 struct DualPhotoView: View {
     let back: UIImage
     let front: UIImage
+    var backIsDithered = false
+    var frontIsDithered = false
     var cornerRadius: CGFloat = 12
     /// true=枠を埋める(サムネ向き)、false=写真全体を見せる(詳細向き)。
     var fill: Bool = true
@@ -15,10 +17,13 @@ struct DualPhotoView: View {
         GeometryReader { geo in
             let large = backIsLarge ? back : front
             let small = backIsLarge ? front : back
+            let largeIsDithered = backIsLarge ? backIsDithered : frontIsDithered
+            let smallIsDithered = backIsLarge ? frontIsDithered : backIsDithered
             let insetW = min(geo.size.width, geo.size.height) * 0.30
             let insetH = insetW * 1.3
 
             Image(uiImage: large)
+                .interpolation(largeIsDithered ? .none : .high)
                 .resizable()
                 .aspectRatio(contentMode: fill ? .fill : .fit)
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -26,6 +31,7 @@ struct DualPhotoView: View {
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 .overlay(alignment: .topLeading) {
                     Image(uiImage: small)
+                        .interpolation(smallIsDithered ? .none : .high)
                         .resizable()
                         .scaledToFill()
                         .frame(width: insetW, height: insetH)

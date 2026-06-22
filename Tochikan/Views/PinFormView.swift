@@ -54,6 +54,8 @@ struct PinFormView: View {
     @State private var newPersonName = ""
     @State private var showArtifactList = false
     @State private var mapPlaceCandidates: [MapPlaceCandidate] = []
+    @State private var isLoadingMapPlaceCandidates = false
+    @State private var didLoadMapPlaceCandidates = false
 
     // ぴこり風カメラ(島が拡張してファインダーが開く)
     enum CaptureMode: String, CaseIterable, Identifiable {
@@ -122,6 +124,7 @@ struct PinFormView: View {
         var exifCoordinate: CLLocationCoordinate2D? = nil   // 元写真のGPS
         var exifDate: Date? = nil                           // 元写真の撮影日時
         var isInstantFramed: Bool = false
+        var isDithered: Bool = false
     }
 
     struct DraftAudioClip: Identifiable {
@@ -131,14 +134,14 @@ struct PinFormView: View {
     }
 
     private enum DraftArtifact: Identifiable {
-        case photo(id: UUID, image: UIImage, isInstantFramed: Bool)
-        case dual(id: UUID, back: UIImage, front: UIImage)
+        case photo(id: UUID, image: UIImage, isInstantFramed: Bool, isDithered: Bool)
+        case dual(id: UUID, back: UIImage, front: UIImage, backIsDithered: Bool, frontIsDithered: Bool)
         case audio(id: String, duration: Double, isRecording: Bool)
 
         var id: String {
             switch self {
-            case .photo(let id, _, _): "photo-\(id)"
-            case .dual(let id, _, _): "dual-\(id)"
+            case .photo(let id, _, _, _): "photo-\(id)"
+            case .dual(let id, _, _, _, _): "dual-\(id)"
             case .audio(let id, _, _): "audio-\(id)"
             }
         }
@@ -172,10 +175,17 @@ struct PinFormView: View {
             if group.count == 2,
                let back = group.first(where: { $0.captureStyle == .dualBack }),
                let front = group.first(where: { $0.captureStyle == .dualFront }) {
-                return .dual(id: back.pairId ?? back.id, back: back.image, front: front.image)
+                return .dual(id: back.pairId ?? back.id,
+                             back: back.image,
+                             front: front.image,
+                             backIsDithered: back.isDithered,
+                             frontIsDithered: front.isDithered)
             }
             if let photo = group.first {
-                return .photo(id: photo.id, image: photo.image, isInstantFramed: photo.isInstantFramed)
+                return .photo(id: photo.id,
+                              image: photo.image,
+                              isInstantFramed: photo.isInstantFramed,
+                              isDithered: photo.isDithered)
             }
             return nil
         }
@@ -377,9 +387,9 @@ struct PinFormView: View {
     @ViewBuilder
     private func artifactCard(_ artifact: DraftArtifact) -> some View {
         switch artifact {
-        case .photo(_, let image, _):
+        case .photo(_, let image, _, let isDithered):
             Image(uiImage: image)
-                .interpolation(.none)
+                .interpolation(isDithered ? .none : .high)
                 .resizable()
                 .scaledToFill()
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -393,8 +403,11 @@ struct PinFormView: View {
                 }
                 .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
 
-        case .dual(_, let back, let front):
-            DualPhotoView(back: back, front: front)
+        case .dual(_, let back, let front, let backIsDithered, let frontIsDithered):
+            DualPhotoView(back: back,
+                          front: front,
+                          backIsDithered: backIsDithered,
+                          frontIsDithered: frontIsDithered)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(alignment: .topTrailing) {
                     Text("BeReal")
@@ -475,15 +488,16 @@ struct PinFormView: View {
     @ViewBuilder
     private func artifactListIcon(_ artifact: DraftArtifact) -> some View {
         switch artifact {
-        case .photo(_, let image, _):
+        case .photo(_, let image, _, let isDithered):
             Image(uiImage: image)
-                .interpolation(.none)
+                .interpolation(isDithered ? .none : .high)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 48, height: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        case .dual(_, let back, _):
+        case .dual(_, let back, _, let backIsDithered, _):
             Image(uiImage: back)
+                .interpolation(backIsDithered ? .none : .high)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 48, height: 48)
@@ -528,11 +542,17 @@ struct PinFormView: View {
         return PlaceGrouping.candidates(near: coord, places: allPlaces, pins: allPins)
     }
 
+    private var visibleMapPlaceCandidates: [MapPlaceCandidate] {
+        mapPlaceCandidates.filter { PlaceMatching.existingPlace(for: $0, in: allPlaces) == nil }
+    }
+
     @ViewBuilder
     private var nearbyGroupingTray: some View {
         let cands = groupingCandidates
-        let hasNearbyCandidates = cands?.isEmpty == false || !mapPlaceCandidates.isEmpty
-        if hasNearbyCandidates {
+        let mapCandidates = visibleMapPlaceCandidates
+        let hasNearbyCandidates = cands?.isEmpty == false || !mapCandidates.isEmpty
+        let shouldShowTray = hasNearbyCandidates || isLoadingMapPlaceCandidates || didLoadMapPlaceCandidates
+        if shouldShowTray {
             VStack(alignment: .leading, spacing: 7) {
                 Label("近くにまとめる", systemImage: "mappin.and.ellipse")
                     .font(.az(10, .bold))
@@ -559,13 +579,18 @@ struct PinFormView: View {
                                 groupTarget = .pin(pin.id)
                             }
                         }
-                        ForEach(mapPlaceCandidates.prefix(4)) { candidate in
+                        ForEach(mapCandidates.prefix(4)) { candidate in
                             groupingChip(
                                 title: candidate.chipTitle,
                                 selected: groupTarget == .mapPlace(candidate.id)
                             ) {
                                 groupTarget = .mapPlace(candidate.id)
                             }
+                        }
+                        if isLoadingMapPlaceCandidates {
+                            groupingStatusChip("周辺POI検索中")
+                        } else if !hasNearbyCandidates {
+                            groupingStatusChip("周辺POIなし")
                         }
                     }
                     .padding(.horizontal, 2)
@@ -597,6 +622,16 @@ struct PinFormView: View {
             .background(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    private func groupingStatusChip(_ title: String) -> some View {
+        Text(title)
+            .font(.az(11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.quaternary, in: Capsule())
     }
 
     private var captureProcessingPill: some View {
@@ -1421,7 +1456,7 @@ struct PinFormView: View {
             let visibleImage = ImageProcessing.croppedToAspectFill(image, aspectRatio: viewfinderAspectRatio)
             let rendered = preset.render(visibleImage, grainAmount: grainAmount)
             Task { @MainActor in
-                let draft = DraftPhoto(image: rendered)
+                let draft = DraftPhoto(image: rendered, isDithered: preset.isDithered)
                 draftPhotos.append(draft)
                 if coverPhotoId == nil { coverPhotoId = draft.id }
                 checkFace(draft.image)
@@ -1438,7 +1473,7 @@ struct PinFormView: View {
             let renderedBack = preset.render(visibleBack, grainAmount: grainAmount)
             let renderedFront = preset.render(visibleFront, grainAmount: grainAmount)
             Task { @MainActor in
-                appendDualPair(back: renderedBack, front: renderedFront)
+                appendDualPair(back: renderedBack, front: renderedFront, isDithered: preset.isDithered)
                 processingCaptureCount = max(0, processingCaptureCount - 1)
             }
         }
@@ -1460,9 +1495,16 @@ struct PinFormView: View {
                         if group.count == 2,
                            let back = group.first(where: { $0.captureStyle == .dualBack }),
                            let front = group.first(where: { $0.captureStyle == .dualFront }) {
-                            DualPhotoView(back: back.image, front: front.image).frame(width: 90, height: 110)
+                            DualPhotoView(back: back.image,
+                                          front: front.image,
+                                          backIsDithered: back.isDithered,
+                                          frontIsDithered: front.isDithered)
+                                .frame(width: 90, height: 110)
                         } else if let photo = group.first {
-                            Image(uiImage: photo.image).resizable().scaledToFill()
+                            Image(uiImage: photo.image)
+                                .interpolation(photo.isDithered ? .none : .high)
+                                .resizable()
+                                .scaledToFill()
                                 .frame(width: 90, height: 110)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
@@ -1497,10 +1539,10 @@ struct PinFormView: View {
     }
 
     /// BeReal 風ペアを追加。背面を代表写真の既定にする。
-    private func appendDualPair(back: UIImage, front: UIImage) {
+    private func appendDualPair(back: UIImage, front: UIImage, isDithered: Bool = false) {
         let pairId = UUID()
-        let backDraft = DraftPhoto(image: back, captureStyle: .dualBack, pairId: pairId)
-        let frontDraft = DraftPhoto(image: front, captureStyle: .dualFront, pairId: pairId)
+        let backDraft = DraftPhoto(image: back, captureStyle: .dualBack, pairId: pairId, isDithered: isDithered)
+        let frontDraft = DraftPhoto(image: front, captureStyle: .dualFront, pairId: pairId, isDithered: isDithered)
         draftPhotos.append(backDraft)
         draftPhotos.append(frontDraft)
         if coverPhotoId == nil { coverPhotoId = backDraft.id }
@@ -1519,10 +1561,10 @@ struct PinFormView: View {
 
     private func removeArtifact(_ artifact: DraftArtifact) {
         switch artifact {
-        case .photo(let id, _, _):
+        case .photo(let id, _, _, _):
             draftPhotos.removeAll { $0.id == id }
             if coverPhotoId == id { coverPhotoId = draftPhotos.first?.id }
-        case .dual(let id, _, _):
+        case .dual(let id, _, _, _, _):
             let removedIds = Set(draftPhotos.filter { $0.pairId == id }.map(\.id))
             draftPhotos.removeAll { $0.pairId == id }
             if let cover = coverPhotoId, removedIds.contains(cover) {
@@ -1666,31 +1708,46 @@ struct PinFormView: View {
     private func applyGrouping(to pin: Pin) {
         switch groupTarget {
         case .none:
+            pin.rememberPlace(nil)
             break
         case .place(let id):
             if let place = allPlaces.first(where: { $0.id == id }) {
+                pin.rememberPlace(place)
                 pin.place = place
+                place.deletedAt = nil
                 place.updatedAt = Date()
             }
         case .pin(let id):
             if let other = allPins.first(where: { $0.id == id }) {
                 let place = Place(name: newPlaceName(from: other), location: other.location, authorId: LocalIdentity.current)
-                place.source = .nearbyPin
+                place.sourceKind = .nearbyPin
                 context.insert(place)
+                other.rememberPlace(place)
                 other.place = place
                 other.updatedAt = Date()
+                pin.rememberPlace(place)
                 pin.place = place
+                place.updatedAt = Date()
             }
         case .mapPlace(let id):
             if let candidate = mapPlaceCandidates.first(where: { $0.id == id }) {
+                if let place = PlaceMatching.existingPlace(for: candidate, in: allPlaces) {
+                    pin.rememberPlace(place)
+                    pin.place = place
+                    place.deletedAt = nil
+                    place.updatedAt = Date()
+                    return
+                }
+
                 let place = Place(name: candidate.name, location: candidate.location, authorId: LocalIdentity.current)
                 place.category = candidate.category
-                place.source = .mapKitConfirmed
+                place.sourceKind = .mapKitConfirmed
                 place.mapItemIdentifier = candidate.mapItemIdentifier
                 place.pointOfInterestCategory = candidate.pointOfInterestCategory
                 place.phoneNumber = candidate.phoneNumber
                 place.urlString = candidate.urlString
                 context.insert(place)
+                pin.rememberPlace(place)
                 pin.place = place
             }
         }
@@ -1704,6 +1761,11 @@ struct PinFormView: View {
 
     private func refreshMapPlaceCandidates() async {
         guard case .new(let lat, let lon) = mode else { return }
+        isLoadingMapPlaceCandidates = true
+        defer {
+            isLoadingMapPlaceCandidates = false
+            didLoadMapPlaceCandidates = true
+        }
         let coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
         let candidates = await MapPlaceLookupService.candidates(near: coordinate)
         mapPlaceCandidates = candidates
@@ -1780,6 +1842,7 @@ struct PinFormView: View {
             let photo = Photo(fileName: fileName, width: Int(size.width), height: Int(size.height), order: index)
             photo.captureStyle = draft.captureStyle
             photo.pairId = draft.pairId
+            photo.isDithered = draft.isDithered
             photo.pin = pin
             context.insert(photo)
             aiImageEntries.append((draft.id, data))
@@ -1804,6 +1867,7 @@ struct PinFormView: View {
 
         // 近接まとめ(ユーザーが選んだ場合)
         applyGrouping(to: pin)
+        try? context.save()
 
         // バックグラウンドで AI ラベリング + 逆ジオコーディング
         let aiImageDataList: [Data]
@@ -1822,6 +1886,7 @@ struct PinFormView: View {
         guard let pin = editingPin else { return }
         pin.comment = comment
         pin.updatedAt = Date()
+        try? context.save()
     }
 
     /// 保存後の付加処理(街歩きを止めないため非同期)。
@@ -1836,6 +1901,7 @@ struct PinFormView: View {
                 pin.aiTitle = suggestion.title
                 pin.flowerMeaning = suggestion.flowerMeaning
                 pin.updatedAt = Date()
+                try? context.save()
             }
         }
         // 逆ジオコーディング(独立タスク・AIに依存しない)
@@ -1843,6 +1909,7 @@ struct PinFormView: View {
             let filled = await GeocodingService.filledLocation(from: pin.location)
             pin.location = filled
             pin.updatedAt = Date()
+            try? context.save()
         }
     }
 

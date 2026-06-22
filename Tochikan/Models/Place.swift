@@ -21,7 +21,7 @@ final class Place {
     var name: String = ""                       // 店名・場所名
     var location: PlaceLocation = PlaceLocation(latitude: 0, longitude: 0)  // 代表座標
     var category: PinCategory?
-    var source: PlaceSource = PlaceSource.manual
+    var source: String = PlaceSource.manual.rawValue
 
     // MapKit 由来の事実情報。感想や料理ジャンルは Note / user tags 側で扱う。
     var mapItemIdentifier: String?
@@ -43,5 +43,12 @@ final class Place {
         self.updatedAt = Date()
         self.name = name
         self.location = location
+    }
+}
+
+extension Place {
+    var sourceKind: PlaceSource {
+        get { PlaceSource(rawValue: source) ?? .manual }
+        set { source = newValue.rawValue }
     }
 }

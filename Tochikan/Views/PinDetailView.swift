@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import CoreLocation
 
 /// ピン詳細(ボトムシート)。
 ///   - 上部: 写真を丸アイコン風に並べる(タップで主表示を切替)
@@ -11,11 +12,19 @@ struct PinDetailView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query(filter: #Predicate<Place> { $0.deletedAt == nil },
+           sort: \Place.updatedAt, order: .reverse)
+    private var allPlaces: [Place]
+    @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var allActivePins: [Pin]
     @State private var pin: Pin?
     @State private var images: [UUID: UIImage] = [:]
     @State private var selectedUnitId: UUID?
     @State private var player = AudioPlayer()
     @State private var confirmDelete = false
+    @State private var placePickerContext: PlacePickerContext?
+    @State private var placePickerMapCandidates: [MapPlaceCandidate] = []
+    @State private var placePickerLoadedPinId: UUID?
+    @State private var isLoadingPlacePickerMapCandidates = false
     @State private var editingTitle = false
     @State private var titleDraft = ""
     @State private var addingTag = false
@@ -30,6 +39,21 @@ struct PinDetailView: View {
         var cover: Photo? { photos.first(where: { $0.captureStyle == .dualBack }) ?? photos.first }
         var back: Photo? { photos.first(where: { $0.captureStyle == .dualBack }) }
         var front: Photo? { photos.first(where: { $0.captureStyle == .dualFront }) }
+    }
+
+    private struct PlacePickerContext: Identifiable {
+        let pinId: UUID
+        var id: UUID { pinId }
+    }
+
+    private struct PlaceChoice: Identifiable {
+        let id: UUID
+        let title: String
+        let subtitle: String
+        let systemImage: String
+        let isCurrent: Bool
+        let distanceMeters: CLLocationDistance
+        let updatedAt: Date
     }
 
     var body: some View {
@@ -48,6 +72,7 @@ struct PinDetailView: View {
                     Button {
                         pin.isFavorite.toggle()
                         pin.updatedAt = Date()
+                        try? context.save()
                     } label: {
                         Image(systemName: pin.isFavorite ? "heart.fill" : "heart")
                             .font(.az(13))
@@ -75,6 +100,7 @@ struct PinDetailView: View {
                 guard let pin else { return }
                 pin.aiTitle = titleDraft.isEmpty ? nil : titleDraft
                 pin.updatedAt = Date()
+                try? context.save()
                 Task { await relabel(pin) }   // 名前に合わせてタグ等をAIが更新
             }
             Button("キャンセル", role: .cancel) {}
@@ -84,12 +110,19 @@ struct PinDetailView: View {
             Button("追加") {
                 guard let pin else { return }
                 let t = tagDraft.trimmingCharacters(in: CharacterSet(charactersIn: "#＃ \n"))
-                if !t.isEmpty { pin.tags = TagMerge.merge(pin.tags, [t]); pin.updatedAt = Date() }
+                if !t.isEmpty {
+                    pin.tags = TagMerge.merge(pin.tags, [t])
+                    pin.updatedAt = Date()
+                    try? context.save()
+                }
             }
             Button("キャンセル", role: .cancel) {}
         }
         .alert(saveResult ?? "", isPresented: Binding(get: { saveResult != nil }, set: { if !$0 { saveResult = nil } })) {
             Button("OK") {}
+        }
+        .sheet(item: $placePickerContext) { pickerContext in
+            placePicker(for: pickerContext)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -109,11 +142,11 @@ struct PinDetailView: View {
     private func deletePin() {
         guard let pin else { return }
         let now = Date()
-        let place = pin.place
+        let place = assignedPlace(for: pin)
         pin.deletedAt = now
         pin.updatedAt = now
         if let place,
-           (place.pins ?? []).allSatisfy({ $0.id == pin.id || $0.deletedAt != nil }) {
+           activePins(in: place, excludingPinId: pin.id).isEmpty {
             place.deletedAt = now
             place.updatedAt = now
         }
@@ -126,12 +159,16 @@ struct PinDetailView: View {
 
     private func content(for pin: Pin) -> some View {
         let units = mediaUnits(for: pin)
-        let coverImg = coverImage(for: pin, units: units)
+        let cover = coverPhoto(for: pin, units: units)
+        let coverImg = cover.flatMap { images[$0.id] }
         let currentCoverId = pin.coverPhotoId ?? units.first?.cover?.id
         return ScrollView {
             VStack(spacing: 16) {
                 // ── エディトリアルなヘッダー(中央寄せ)
-                CoverHeader(image: coverImg, category: pin.category ?? .other, size: 120)
+                CoverHeader(image: coverImg,
+                            category: pin.category ?? .other,
+                            size: 120,
+                            isDithered: cover?.isDithered ?? false)
 
                 // カテゴリ(タップで変更)
                 Menu {
@@ -140,6 +177,7 @@ struct PinDetailView: View {
                             pin.category = c
                             pin.categorySource = .userEdited
                             pin.updatedAt = Date()
+                            try? context.save()
                         } label: { Label(c.label, systemImage: c.symbolName) }
                     }
                 } label: {
@@ -171,7 +209,11 @@ struct PinDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(pin.tags, id: \.self) { tag in
-                            Button { pin.tags.removeAll { $0 == tag }; pin.updatedAt = Date() } label: {
+                            Button {
+                                pin.tags.removeAll { $0 == tag }
+                                pin.updatedAt = Date()
+                                try? context.save()
+                            } label: {
                                 HStack(spacing: 3) {
                                     Text("#\(tag)")
                                     Image(systemName: "xmark.circle.fill").font(.az(11)).foregroundStyle(.secondary)
@@ -200,15 +242,7 @@ struct PinDetailView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                if let place = pin.place {
-                    NavigationLink {
-                        PlaceView(placeId: place.id)
-                    } label: {
-                        Label(place.name.isEmpty ? "この場所のページ" : place.name, systemImage: "mappin.circle.fill")
-                            .font(.az(15))
-                    }
-                    .padding(.top, 2)
-                }
+                placeAssignmentSection(pin)
 
                 // ── 写真ギャラリー
                 if !units.isEmpty {
@@ -265,6 +299,310 @@ struct PinDetailView: View {
         return s
     }
 
+    // MARK: - 所属Place
+
+    @ViewBuilder
+    private func placeAssignmentSection(_ pin: Pin) -> some View {
+        let activePlace = assignedPlace(for: pin)
+        VStack(spacing: 8) {
+            if let place = activePlace {
+                NavigationLink {
+                    PlaceView(placeId: place.id)
+                } label: {
+                    Label(place.name.isEmpty ? "この場所のページ" : place.name, systemImage: "mappin.circle.fill")
+                        .font(.az(15))
+                }
+            }
+
+            Button {
+                openPlacePicker(for: pin)
+            } label: {
+                Label(activePlace == nil ? "場所に追加" : "場所を変更", systemImage: "mappin.and.ellipse")
+                    .font(.az(15))
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.top, 2)
+    }
+
+    private func openPlacePicker(for pin: Pin) {
+        placePickerMapCandidates = []
+        placePickerLoadedPinId = nil
+        isLoadingPlacePickerMapCandidates = false
+        placePickerContext = PlacePickerContext(pinId: pin.id)
+    }
+
+    private func placePicker(for pickerContext: PlacePickerContext) -> some View {
+        NavigationStack {
+            Group {
+                if let pickerPin = currentPin(for: pickerContext.pinId) {
+                    let choices = placeChoices(for: pickerPin)
+                    let mapChoices = mapPlaceChoices()
+                    List {
+                        Section {
+                            Button {
+                                choosePlace(pinId: pickerPin.id, placeId: nil)
+                            } label: {
+                                placeChoiceRow(title: "単独のピン",
+                                               subtitle: "どの場所にも属さない",
+                                               systemImage: "mappin.slash",
+                                               selected: pickerPin.assignedPlaceId == nil)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Section("場所") {
+                            if choices.isEmpty && mapChoices.isEmpty && !isLoadingPlacePickerMapCandidates {
+                                Text("選べる場所がありません")
+                                    .font(.az(13))
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            ForEach(choices) { choice in
+                                Button {
+                                    choosePlace(pinId: pickerPin.id, placeId: choice.id)
+                                } label: {
+                                    placeChoiceRow(title: choice.title,
+                                                   subtitle: choice.subtitle,
+                                                   systemImage: choice.systemImage,
+                                                   selected: choice.isCurrent)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            ForEach(mapChoices) { candidate in
+                                Button {
+                                    chooseMapPlace(pinId: pickerPin.id, candidateId: candidate.id)
+                                } label: {
+                                    placeChoiceRow(title: candidate.name,
+                                                   subtitle: mapPlaceSubtitle(for: candidate),
+                                                   systemImage: candidate.category?.symbolName ?? "mappin.circle",
+                                                   selected: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            if isLoadingPlacePickerMapCandidates {
+                                HStack {
+                                    ProgressView()
+                                    Text("近くを検索中…")
+                                        .font(.az(13))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ContentUnavailableView("ピンが見つかりません", systemImage: "mappin.slash")
+                }
+            }
+            .navigationTitle("場所を選ぶ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("閉じる") { placePickerContext = nil }
+                }
+            }
+        }
+        .task(id: pickerContext.pinId) {
+            await refreshPlacePickerMapCandidates(for: pickerContext.pinId)
+        }
+    }
+
+    private func placeChoiceRow(title: String, subtitle: String, systemImage: String, selected: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.az(16, .semibold))
+                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.az(15))
+                    .foregroundStyle(.primary)
+                Text(subtitle)
+                    .font(.az(12))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if selected {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.tint)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func placeChoices(for pin: Pin) -> [PlaceChoice] {
+        let currentPlaceId = pin.assignedPlaceId
+        return allPlaces
+            .map { place in
+                let distance = distance(from: pin, to: place)
+                return PlaceChoice(id: place.id,
+                                   title: place.name.isEmpty ? "(名称未設定の場所)" : place.name,
+                                   subtitle: placeSubtitle(distance: distance, category: place.category),
+                                   systemImage: place.category?.symbolName ?? "mappin.circle",
+                                   isCurrent: place.id == currentPlaceId,
+                                   distanceMeters: distance,
+                                   updatedAt: place.updatedAt)
+            }
+            .sorted { lhs, rhs in
+                guard lhs.id != rhs.id else { return false }
+
+                if lhs.isCurrent != rhs.isCurrent {
+                    return lhs.isCurrent
+                }
+
+                if lhs.distanceMeters != rhs.distanceMeters {
+                    return lhs.distanceMeters < rhs.distanceMeters
+                }
+                if lhs.updatedAt != rhs.updatedAt {
+                    return lhs.updatedAt > rhs.updatedAt
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+    }
+
+    private func mapPlaceChoices() -> [MapPlaceCandidate] {
+        return placePickerMapCandidates.filter { candidate in
+            PlaceMatching.existingPlace(for: candidate, in: allPlaces) == nil
+        }
+    }
+
+    private func placeSubtitle(distance: CLLocationDistance, category: PinCategory?) -> String {
+        let distanceText: String
+        if distance < 1_000 {
+            distanceText = "\(Int(distance.rounded()))m"
+        } else {
+            distanceText = String(format: "%.1fkm", distance / 1_000)
+        }
+        if let category {
+            return "\(distanceText) / \(category.label)"
+        }
+        return distanceText
+    }
+
+    private func mapPlaceSubtitle(for candidate: MapPlaceCandidate) -> String {
+        var parts: [String] = [distanceText(candidate.distanceMeters)]
+        if let category = candidate.category {
+            parts.append(category.label)
+        }
+        return parts.joined(separator: " / ")
+    }
+
+    private func distanceText(_ distance: CLLocationDistance) -> String {
+        if distance < 1_000 {
+            return "\(Int(distance.rounded()))m"
+        }
+        return String(format: "%.1fkm", distance / 1_000)
+    }
+
+    private func distance(from pin: Pin, to place: Place) -> CLLocationDistance {
+        CLLocation(latitude: pin.location.latitude, longitude: pin.location.longitude)
+            .distance(from: CLLocation(latitude: place.location.latitude, longitude: place.location.longitude))
+    }
+
+    private func choosePlace(pinId: UUID, placeId: UUID?) {
+        placePickerContext = nil
+        Task { @MainActor in
+            assign(pinId: pinId, toPlaceId: placeId)
+        }
+    }
+
+    private func chooseMapPlace(pinId: UUID, candidateId: String) {
+        placePickerContext = nil
+        Task { @MainActor in
+            assign(pinId: pinId, toMapCandidateId: candidateId)
+        }
+    }
+
+    private func assign(pinId: UUID, toPlaceId newPlaceId: UUID?) {
+        guard let targetPin = fetchPin(id: pinId) else { return }
+        targetPin.placeId = newPlaceId
+        targetPin.placeDetached = newPlaceId == nil
+        targetPin.updatedAt = Date()
+        try? context.save()
+        self.pin = targetPin
+    }
+
+    private func assign(pinId: UUID, toMapCandidateId candidateId: String) {
+        guard let targetPin = fetchPin(id: pinId),
+              let candidate = placePickerMapCandidates.first(where: { $0.id == candidateId }) else { return }
+        let placeId = placeId(for: candidate)
+        targetPin.placeId = placeId
+        targetPin.placeDetached = false
+        targetPin.updatedAt = Date()
+        try? context.save()
+        self.pin = targetPin
+    }
+
+    private func placeId(for candidate: MapPlaceCandidate) -> UUID {
+        if let existing = PlaceMatching.existingPlace(for: candidate, in: allPlaces) {
+            return existing.id
+        }
+
+        let place = Place(name: candidate.name, location: candidate.location, authorId: LocalIdentity.current)
+        place.category = candidate.category
+        place.sourceKind = .mapKitConfirmed
+        place.mapItemIdentifier = candidate.mapItemIdentifier
+        place.pointOfInterestCategory = candidate.pointOfInterestCategory
+        place.phoneNumber = candidate.phoneNumber
+        place.urlString = candidate.urlString
+        context.insert(place)
+        return place.id
+    }
+
+    private func refreshPlacePickerMapCandidates(for pinId: UUID) async {
+        guard placePickerLoadedPinId != pinId else { return }
+        guard let pin = currentPin(for: pinId) else {
+            placePickerMapCandidates = []
+            placePickerLoadedPinId = pinId
+            return
+        }
+
+        isLoadingPlacePickerMapCandidates = true
+        let coordinate = CLLocationCoordinate2D(latitude: pin.location.latitude, longitude: pin.location.longitude)
+        let candidates = await MapPlaceLookupService.candidates(near: coordinate, radiusMeters: 150, limit: 8)
+        guard placePickerContext?.pinId == pinId else { return }
+        placePickerMapCandidates = candidates
+        placePickerLoadedPinId = pinId
+        isLoadingPlacePickerMapCandidates = false
+    }
+
+    private func activePins(in place: Place, excludingPinId pinId: UUID? = nil) -> [Pin] {
+        allActivePins.filter { candidate in
+            let isExcluded = pinId.map { candidate.id == $0 } ?? false
+            return candidate.deletedAt == nil &&
+            !isExcluded &&
+            candidate.assignedPlaceId == place.id
+        }
+    }
+
+    private func assignedPlace(for pin: Pin) -> Place? {
+        guard let placeId = pin.assignedPlaceId else { return nil }
+        if let place = allPlaces.first(where: { $0.id == placeId }) {
+            return place
+        }
+        guard let fetched = fetchPlace(id: placeId), fetched.deletedAt == nil else {
+            return nil
+        }
+        return fetched
+    }
+
+    private func currentPin(for id: UUID) -> Pin? {
+        if pin?.id == id { return pin }
+        return fetchPin(id: id)
+    }
+
+    private func fetchPin(id: UUID) -> Pin? {
+        let descriptor = FetchDescriptor<Pin>(predicate: #Predicate { $0.id == id })
+        return try? context.fetch(descriptor).first
+    }
+
+    private func fetchPlace(id: UUID) -> Place? {
+        let descriptor = FetchDescriptor<Place>(predicate: #Predicate { $0.id == id })
+        return try? context.fetch(descriptor).first
+    }
+
     // MARK: - 写真(丸アイコン)
 
     private func photoIcons(_ units: [MediaUnit], currentCoverId: UUID?) -> some View {
@@ -275,7 +613,10 @@ struct PinDetailView: View {
                     let isCover = unit.cover?.id == currentCoverId
                     ZStack {
                         if let cover = unit.cover, let img = images[cover.id] {
-                            Image(uiImage: img).resizable().scaledToFill()
+                            Image(uiImage: img)
+                                .interpolation(cover.isDithered ? .none : .high)
+                                .resizable()
+                                .scaledToFill()
                         } else {
                             Color.gray.opacity(0.2)
                         }
@@ -314,6 +655,7 @@ struct PinDetailView: View {
             Button {
                 pin.coverPhotoId = coverId
                 pin.updatedAt = Date()
+                try? context.save()
             } label: {
                 Label("この写真をアイコンにする", systemImage: "star")
                     .font(.az(15))
@@ -327,11 +669,17 @@ struct PinDetailView: View {
             if unit.isPair,
                let back = unit.back, let front = unit.front,
                let backImg = images[back.id], let frontImg = images[front.id] {
-                DualPhotoView(back: backImg, front: frontImg, cornerRadius: 16, fill: false)
+                DualPhotoView(back: backImg,
+                              front: frontImg,
+                              backIsDithered: back.isDithered,
+                              frontIsDithered: front.isDithered,
+                              cornerRadius: 16,
+                              fill: false)
                     .frame(height: 360)
                     .frame(maxWidth: .infinity)
             } else if let cover = unit.cover, let img = images[cover.id] {
                 Image(uiImage: img)
+                    .interpolation(cover.isDithered ? .none : .high)
                     .resizable().scaledToFit()
                     .frame(maxWidth: .infinity)
                     .frame(maxHeight: 360)
@@ -389,9 +737,15 @@ struct PinDetailView: View {
 
     /// レコード中央ラベル用の代表写真。
     private func coverImage(for pin: Pin, units: [MediaUnit]) -> UIImage? {
-        if let cid = pin.coverPhotoId, let img = images[cid] { return img }
-        if let cover = units.first?.cover { return images[cover.id] }
-        return nil
+        coverPhoto(for: pin, units: units).flatMap { images[$0.id] }
+    }
+
+    private func coverPhoto(for pin: Pin, units: [MediaUnit]) -> Photo? {
+        if let cid = pin.coverPhotoId,
+           let photo = units.flatMap(\.photos).first(where: { $0.id == cid }) {
+            return photo
+        }
+        return units.first?.cover
     }
 
     private func mediaUnits(for pin: Pin) -> [MediaUnit] {
@@ -434,6 +788,7 @@ struct PinDetailView: View {
             let filled = await GeocodingService.filledLocation(from: pin.location)
             pin.location = filled
             pin.updatedAt = Date()
+            try? context.save()
         }
         if pin.category == nil || titleNeedsWork(pin) {
             let imageDataList = aiImageDataList(for: pin)
@@ -444,6 +799,7 @@ struct PinDetailView: View {
                 if let title = s.title { pin.aiTitle = title }   // クリーンなタイトルで上書き
                 if let fm = s.flowerMeaning { pin.flowerMeaning = fm }
                 pin.updatedAt = Date()
+                try? context.save()
             }
         }
     }
@@ -451,13 +807,14 @@ struct PinDetailView: View {
     /// タイトル変更時など、AIにタグ・カテゴリ・花言葉を付け直してもらう。
     private func relabel(_ pin: Pin) async {
         let imageDataList = aiImageDataList(for: pin)
-        let context = pin.aiTitle ?? pin.comment
-        if let s = try? await LabelerFactory.make().suggestLabels(imageDataList: imageDataList, comment: context) {
+        let relabelContext = pin.aiTitle ?? pin.comment
+        if let s = try? await LabelerFactory.make().suggestLabels(imageDataList: imageDataList, comment: relabelContext) {
             pin.category = s.category
             pin.categorySource = .ai
             pin.tags = TagMerge.merge(pin.tags, s.tags)
             if let fm = s.flowerMeaning { pin.flowerMeaning = fm }
             pin.updatedAt = Date()
+            try? context.save()
         }
     }
 

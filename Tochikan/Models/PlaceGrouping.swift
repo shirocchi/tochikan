@@ -42,7 +42,7 @@ enum PlaceGrouping {
             .sorted { distance($0.location) < distance($1.location) }
 
         let nearLoosePins = pins
-            .filter { $0.deletedAt == nil && $0.place == nil && distance($0.location) <= radius }
+            .filter { $0.deletedAt == nil && $0.assignedPlaceId == nil && distance($0.location) <= radius }
             .sorted { distance($0.location) < distance($1.location) }
 
         return Candidates(places: nearPlaces, looseNearbyPins: nearLoosePins)
