@@ -52,12 +52,14 @@ struct RootTabView: View {
                 dismissForm()
             }
         }
-        .onAppear { locationManager.requestAuthorizationAndStart() }
+        .onAppear {
+            locationManager.requestAuthorizationAndStart()
+            walkSession.adoptRunningActivityIfNeeded()   // 前回終了し損ねた Live Activity を回収
+        }
         .task {
             // ロック画面で撮った写真を取り込み、以後も購読し続ける
             await LockedCaptureIngest.run(
                 context: context,
-                walk: walkSession,
                 fallback: { locationManager.currentLocation?.coordinate ?? Self.fallbackCenter }
             )
         }
@@ -132,60 +134,36 @@ private struct CalendarHomeView: View {
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
            sort: \Pin.createdAt, order: .reverse)
     private var pins: [Pin]
-    @Query(filter: #Predicate<Walk> { $0.deletedAt == nil },
-           sort: \Walk.startedAt, order: .reverse)
-    private var walks: [Walk]
 
     var body: some View {
         List {
-            if !visibleWalks.isEmpty {
-                Section {
-                    ForEach(visibleWalks) { walk in
-                        NavigationLink {
-                            WalkDetailView(walkId: walk.id)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "figure.walk")
-                                    .font(.az(18, .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 52, height: 52)
-                                    .background(.tint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(walk.displayTitle).font(.az(16, .bold))
-                                    Text("\(walk.activePins.count)件 ・ \(walk.visitedPlaces.count)か所")
-                                        .font(.az(12)).foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                } header: {
-                    Text("街歩き")
-                }
-            }
-
+            // セッション = 日。その日の記録をまとめ、タップでその日の詳細へ。
             Section {
                 ForEach(daySummaries) { day in
-                    HStack(spacing: 12) {
-                        VStack(spacing: 2) {
-                            Text(day.day)
-                                .font(.az(24, .bold))
-                            Text(day.month)
-                                .font(.az(10, .bold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(width: 52, height: 52)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    NavigationLink {
+                        DayDetailView(date: day.date)
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(spacing: 2) {
+                                Text(day.day)
+                                    .font(.az(24, .bold))
+                                Text(day.month)
+                                    .font(.az(10, .bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(width: 52, height: 52)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(day.title)
-                                .font(.az(16, .bold))
-                            Text("\(day.count)件の記録")
-                                .font(.az(12))
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(day.title)
+                                    .font(.az(16, .bold))
+                                Text("\(day.count)件の記録")
+                                    .font(.az(12))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
                 }
             } header: {
                 Text("日付で振り返る")
@@ -197,11 +175,6 @@ private struct CalendarHomeView: View {
                 ContentUnavailableView("まだ記録がありません", systemImage: "calendar.badge.plus")
             }
         }
-    }
-
-    /// 記録が1件以上ある街歩きだけ表示(空セッションは隠す)。
-    private var visibleWalks: [Walk] {
-        walks.filter { !$0.activePins.isEmpty }
     }
 
     private var daySummaries: [DaySummary] {

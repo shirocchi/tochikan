@@ -58,11 +58,6 @@ final class Pin {
     // 所属する場所(店)。単発の気づきは nil。inverse は Place.pins。
     var place: Place?
 
-    // 所属する街歩きセッション(時間まとめ)。街歩き OFF で記録した単発ピンは nil。
-    // inverse は Walk.pins。安定参照のため place と同型で walkId も持つ。
-    var walkId: UUID?
-    var walk: Walk?
-
     init(
         location: PlaceLocation,
         authorId: UUID,
@@ -89,14 +84,5 @@ extension Pin {
     func rememberPlace(_ place: Place?) {
         placeId = place?.id
         placeDetached = place == nil
-    }
-
-    var assignedWalkId: UUID? {
-        walkId ?? walk?.id
-    }
-
-    func rememberWalk(_ walk: Walk?) {
-        self.walk = walk
-        self.walkId = walk?.id
     }
 }

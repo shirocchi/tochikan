@@ -13,16 +13,16 @@ import UIKit
 @MainActor
 enum LockedCaptureIngest {
     /// 既存ぶんを取り込み、その後の追加も購読し続ける(アプリ生存中)。
-    static func run(context: ModelContext, walk: WalkSession, fallback: @escaping () -> CLLocationCoordinate2D) async {
+    static func run(context: ModelContext, fallback: @escaping () -> CLLocationCoordinate2D) async {
         for url in LockedCameraCaptureManager.shared.sessionContentURLs {
-            await ingest(url, context: context, walk: walk, fallback: fallback)
+            await ingest(url, context: context, fallback: fallback)
         }
         for await update in LockedCameraCaptureManager.shared.sessionContentUpdates {
             switch update {
             case .initial(let urls):
-                for url in urls { await ingest(url, context: context, walk: walk, fallback: fallback) }
+                for url in urls { await ingest(url, context: context, fallback: fallback) }
             case .added(let url):
-                await ingest(url, context: context, walk: walk, fallback: fallback)
+                await ingest(url, context: context, fallback: fallback)
             case .removed:
                 break
             @unknown default:
@@ -31,7 +31,7 @@ enum LockedCaptureIngest {
         }
     }
 
-    private static func ingest(_ dir: URL, context: ModelContext, walk: WalkSession,
+    private static func ingest(_ dir: URL, context: ModelContext,
                                fallback: () -> CLLocationCoordinate2D) async {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
@@ -65,12 +65,6 @@ enum LockedCaptureIngest {
             pin.coverPhotoId = photo.id
             context.insert(pin)
             context.insert(photo)
-
-            // 街歩きセッションへ所属(進行中 or 撮影時刻が範囲のもの)
-            if let walkRecord = matchingWalk(for: date, activeId: walk.activeWalkId, context: context) {
-                pin.rememberWalk(walkRecord)
-            }
-
             try? context.save()
 
             // 住所をバックグラウンド補完(セッション名・集計の粒度のため)
@@ -81,23 +75,6 @@ enum LockedCaptureIngest {
 
         // 取り込んだセッションコンテンツは破棄(再取り込み防止)
         try? await LockedCameraCaptureManager.shared.invalidateSessionContent(at: dir)
-    }
-
-    private static func matchingWalk(for date: Date, activeId: UUID?, context: ModelContext) -> Walk? {
-        if let activeId,
-           let active = try? context.fetch(
-               FetchDescriptor<Walk>(predicate: #Predicate { $0.id == activeId })
-           ).first {
-            return active
-        }
-        // 撮影時刻が [startedAt, endedAt] に入る街歩きを探す
-        let walks = (try? context.fetch(
-            FetchDescriptor<Walk>(predicate: #Predicate { $0.deletedAt == nil })
-        )) ?? []
-        return walks.first { w in
-            let end = w.endedAt ?? Date()
-            return w.startedAt <= date && date <= end
-        }
     }
 
     private struct Meta {

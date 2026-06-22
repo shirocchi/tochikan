@@ -133,12 +133,13 @@ struct MapScreen: View {
 
     private var controls: some View {
         VStack(spacing: 14) {
-            // 街歩きモード(Live Activity 開始/終了 + Walk レコードの作成/確定)
+            // 街歩きモード(Live Activity の開始/終了。セッションは日付で自動管理)
             Button {
                 if walk.isActive {
-                    endWalk()
+                    walk.end()
                 } else {
-                    startWalk()
+                    walkBaseline = pins.count
+                    walk.start()
                 }
             } label: {
                 Image(systemName: walk.isActive ? "figure.walk.motion" : "figure.walk")
@@ -233,36 +234,6 @@ struct MapScreen: View {
 
     private func activePins(in place: Place) -> [Pin] {
         pins.filter { $0.assignedPlaceId == place.id && $0.deletedAt == nil }
-    }
-
-    // MARK: - 街歩きセッション(Walk)の開始/終了
-
-    private func startWalk() {
-        walkBaseline = pins.count
-        let record = Walk(authorId: LocalIdentity.current)
-        context.insert(record)
-        try? context.save()
-        walk.activeWalkId = record.id
-        walk.start()
-    }
-
-    private func endWalk() {
-        if let id = walk.activeWalkId,
-           let record = try? context.fetch(
-               FetchDescriptor<Walk>(predicate: #Predicate { $0.id == id })
-           ).first {
-            let now = Date()
-            // 記録が1件も無い街歩きはセッションとして残さない。
-            if record.activePins.isEmpty {
-                record.deletedAt = now
-            } else {
-                record.endedAt = now
-            }
-            record.updatedAt = now
-            try? context.save()
-        }
-        walk.activeWalkId = nil
-        walk.end()
     }
 
     private func centerOnUserIfNeeded(_ location: CLLocation?) {

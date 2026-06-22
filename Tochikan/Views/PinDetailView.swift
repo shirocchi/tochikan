@@ -25,6 +25,9 @@ struct PinDetailView: View {
     @State private var placePickerMapCandidates: [MapPlaceCandidate] = []
     @State private var placePickerLoadedPinId: UUID?
     @State private var isLoadingPlacePickerMapCandidates = false
+    @State private var placeSearchText = ""
+    @State private var placeSearchResults: [MapPlaceCandidate] = []
+    @State private var isSearchingPlaces = false
     @State private var editingTitle = false
     @State private var titleDraft = ""
     @State private var addingTag = false
@@ -329,6 +332,9 @@ struct PinDetailView: View {
         placePickerMapCandidates = []
         placePickerLoadedPinId = nil
         isLoadingPlacePickerMapCandidates = false
+        placeSearchText = ""
+        placeSearchResults = []
+        isSearchingPlaces = false
         placePickerContext = PlacePickerContext(pinId: pin.id)
     }
 
@@ -391,6 +397,28 @@ struct PinDetailView: View {
                                 }
                             }
                         }
+
+                        Section("名前で探す") {
+                            HStack {
+                                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                                TextField("店名で検索(例: サイゼリヤ)", text: $placeSearchText)
+                                    .submitLabel(.search)
+                                    .onSubmit { runPlaceSearch(for: pickerPin.id) }
+                                if isSearchingPlaces { ProgressView() }
+                            }
+
+                            ForEach(placeSearchResults) { candidate in
+                                Button {
+                                    chooseMapPlace(pinId: pickerPin.id, candidateId: candidate.id)
+                                } label: {
+                                    placeChoiceRow(title: candidate.name,
+                                                   subtitle: mapPlaceSubtitle(for: candidate),
+                                                   systemImage: candidate.category?.symbolName ?? "mappin.circle",
+                                                   selected: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                 } else {
                     ContentUnavailableView("ピンが見つかりません", systemImage: "mappin.slash")
@@ -432,9 +460,16 @@ struct PinDetailView: View {
         .contentShape(Rectangle())
     }
 
+    /// 「近くのPlace」と見なす半径(メートル)。これより遠い既存Placeは候補に出さない。
+    private static let nearbyPlaceRadius: CLLocationDistance = 80
+
     private func placeChoices(for pin: Pin) -> [PlaceChoice] {
         let currentPlaceId = pin.assignedPlaceId
         return allPlaces
+            .filter { place in
+                // 近くのPlaceだけ。ただし今の所属先は遠くても残す。
+                place.id == currentPlaceId || distance(from: pin, to: place) <= Self.nearbyPlaceRadius
+            }
             .map { place in
                 let distance = distance(from: pin, to: place)
                 return PlaceChoice(id: place.id,
@@ -524,9 +559,22 @@ struct PinDetailView: View {
         self.pin = targetPin
     }
 
+    private func runPlaceSearch(for pinId: UUID) {
+        let query = placeSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, let pin = currentPin(for: pinId) else { return }
+        let coordinate = CLLocationCoordinate2D(latitude: pin.location.latitude, longitude: pin.location.longitude)
+        isSearchingPlaces = true
+        Task {
+            let results = await MapPlaceLookupService.search(query: query, near: coordinate)
+            guard placePickerContext?.pinId == pinId else { return }
+            placeSearchResults = results
+            isSearchingPlaces = false
+        }
+    }
+
     private func assign(pinId: UUID, toMapCandidateId candidateId: String) {
         guard let targetPin = fetchPin(id: pinId),
-              let candidate = placePickerMapCandidates.first(where: { $0.id == candidateId }) else { return }
+              let candidate = (placePickerMapCandidates + placeSearchResults).first(where: { $0.id == candidateId }) else { return }
         let placeId = placeId(for: candidate)
         targetPin.placeId = placeId
         targetPin.placeDetached = false
@@ -561,7 +609,7 @@ struct PinDetailView: View {
 
         isLoadingPlacePickerMapCandidates = true
         let coordinate = CLLocationCoordinate2D(latitude: pin.location.latitude, longitude: pin.location.longitude)
-        let candidates = await MapPlaceLookupService.candidates(near: coordinate, radiusMeters: 150, limit: 8)
+        let candidates = await MapPlaceLookupService.candidates(near: coordinate, radiusMeters: 30, limit: 25)
         guard placePickerContext?.pinId == pinId else { return }
         placePickerMapCandidates = candidates
         placePickerLoadedPinId = pinId

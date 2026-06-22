@@ -10,9 +10,12 @@ final class WalkSession {
     private(set) var activity: Activity<WalkActivityAttributes>?
     var isActive: Bool { activity != nil }
 
-    /// 進行中の Walk レコードの id。SwiftData への作成/確定は context を持つ MapScreen 側で行い、
-    /// 記録フォーム(PinFormView)はこの id を見て新規ピンを街歩きに自動所属させる。
-    var activeWalkId: UUID?
+    /// 起動時に、前回終了し損ねて残っている Live Activity を引き取る。
+    /// (これをしないと「ずっと記録中」のまま終了ボタンで消せなくなる)
+    func adoptRunningActivityIfNeeded() {
+        guard activity == nil else { return }
+        activity = Activity<WalkActivityAttributes>.activities.first
+    }
 
     func start() {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, activity == nil else { return }

@@ -22,7 +22,6 @@ struct PinFormView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Environment(WalkSession.self) private var walk
 
     @Query(filter: #Predicate<Place> { $0.deletedAt == nil }) private var allPlaces: [Place]
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var allPins: [Pin]
@@ -1290,15 +1289,6 @@ struct PinFormView: View {
         .buttonStyle(.plain)
     }
 
-    /// 街歩きモード中(activeWalkId あり)なら、進行中の Walk に pin を所属させる。
-    private func attachActiveWalk(to pin: Pin) {
-        guard let id = walk.activeWalkId,
-              let record = try? context.fetch(
-                  FetchDescriptor<Walk>(predicate: #Predicate { $0.id == id })
-              ).first else { return }
-        pin.rememberWalk(record)
-    }
-
     /// まとめ先を pin に適用。
     private func applyGrouping(to pin: Pin) {
         switch groupTarget {
@@ -1459,9 +1449,6 @@ struct PinFormView: View {
         if !personNames.isEmpty { pin.tagsSource = .userEdited }
 
         context.insert(pin)
-
-        // 街歩きモード中なら、進行中の Walk セッションに自動所属させる
-        attachActiveWalk(to: pin)
 
         // 近接まとめ(ユーザーが選んだ場合)
         applyGrouping(to: pin)
