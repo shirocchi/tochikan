@@ -85,6 +85,7 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
     case ditherRiso
     case ditherMuted
     case ditherGame
+    case ditherVivid
 
     var id: Int { rawValue }
 
@@ -101,6 +102,7 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
         case .ditherRiso: "RISO"
         case .ditherMuted: "FADED"
         case .ditherGame: "POCKET"
+        case .ditherVivid: "VIVID"
         }
     }
 
@@ -117,6 +119,7 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
         case .ditherRiso: "square.grid.3x3.fill"
         case .ditherMuted: "circle.hexagongrid.fill"
         case .ditherGame: "gamecontroller.fill"
+        case .ditherVivid: "paintpalette.fill"
         }
     }
 
@@ -135,13 +138,31 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
             return [(236, 231, 218), (127, 176, 166), (74, 122, 147), (201, 162, 75), (43, 49, 58)]
         case .ditherGame:
             return [(15, 56, 15), (48, 98, 48), (139, 172, 15), (155, 188, 15)]
+        // ditherVivid は固定パレットを使わず、フルカラー量子化(ditherLevels)で大量の色を出す。
         default:
             return nil
         }
     }
 
+    /// フルカラー・ディザのチャンネルあたり階調数(パレットを使わず写真の色をそのまま量子化)。
+    /// 階調数^3 色になる(例: 6 → 216色)。固定パレット式は nil。
+    var ditherLevels: Int? {
+        switch self {
+        case .ditherVivid: return 6
+        default: return nil
+        }
+    }
+
     var isDithered: Bool {
-        ditherPalette != nil
+        ditherPalette != nil || ditherLevels != nil
+    }
+
+    /// ディザ前にかける彩度ブースト(写真は元々低彩度なので、色を鮮やかに乗せるため強める)。
+    var ditherPreSaturation: Double {
+        switch self {
+        case .ditherVivid: return 1.8
+        default: return 1.0
+        }
     }
 
     static var defaultGrainAmount: Double { 0.46 }
@@ -151,13 +172,17 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
     }
 
     func ditherPreviewFrame(from pixelBuffer: CVPixelBuffer, grainAmount: Double = Self.defaultGrainAmount) -> UIImage? {
+        if let levels = ditherLevels {
+            return Self.ditherPreviewFullColor(from: pixelBuffer, levels: levels, grainAmount: grainAmount, saturation: ditherPreSaturation)
+        }
         guard let palette = ditherPalette else { return nil }
-        return Self.ditherPreviewImage(from: pixelBuffer, palette: palette, grainAmount: grainAmount)
+        return Self.ditherPreviewImage(from: pixelBuffer, palette: palette, grainAmount: grainAmount, saturation: ditherPreSaturation)
     }
 
     func render(_ image: UIImage, grainAmount: Double = Self.defaultGrainAmount) -> UIImage {
         if self == .ascii { return Self.asciiRendered(image) }
-        if let palette = ditherPalette { return Self.dithered(image, palette: palette, grainAmount: grainAmount) }
+        if let levels = ditherLevels { return Self.ditheredFullColor(image, levels: levels, grainAmount: grainAmount, saturation: ditherPreSaturation) }
+        if let palette = ditherPalette { return Self.dithered(image, palette: palette, grainAmount: grainAmount, saturation: ditherPreSaturation) }
 
         let normalized = Self.normalized(image)
         guard var output = CIImage(image: normalized) else { return image }
@@ -228,7 +253,8 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
     /// 低解像度でBayerオーダードディザ→最近傍減色し、ニアレストネイバーで拡大して粒(ドット)を焼き付ける。
     private static func dithered(_ image: UIImage,
                                  palette: [(r: UInt8, g: UInt8, b: UInt8)],
-                                 grainAmount: Double) -> UIImage {
+                                 grainAmount: Double,
+                                 saturation: Double = 1.0) -> UIImage {
         guard let cg = normalized(image).cgImage else { return image }
 
         // ① ディザ用の低解像度に落とす
@@ -255,7 +281,8 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
             for x in 0..<w {
                 let i = row + x * 4
                 let t = (Double(bayer[y & 3][x & 3]) / 16.0 - 0.5) * ditherSpread
-                let c = nearestColor(Double(buffer[i]) + t, Double(buffer[i + 1]) + t, Double(buffer[i + 2]) + t, palette)
+                let s = saturated(Double(buffer[i]), Double(buffer[i + 1]), Double(buffer[i + 2]), saturation)
+                let c = nearestColor(s.r + t, s.g + t, s.b + t, palette)
                 buffer[i] = c.r; buffer[i + 1] = c.g; buffer[i + 2] = c.b; buffer[i + 3] = 255
             }
         }
@@ -282,10 +309,146 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
         return UIImage(cgImage: out, scale: 1, orientation: .up)
     }
 
+    // MARK: - フルカラー・ディザ(固定パレットなし。写真の色を量子化して大量の色のドットに)
+
+    /// 彩度ブースト(輝度中心にチャンネルを引き伸ばす)。
+    private static func saturated(_ r: Double, _ g: Double, _ b: Double, _ f: Double) -> (r: Double, g: Double, b: Double) {
+        guard f != 1.0 else { return (r, g, b) }
+        let l = 0.299 * r + 0.587 * g + 0.114 * b
+        return (l + (r - l) * f, l + (g - l) * f, l + (b - l) * f)
+    }
+
+    /// 1チャンネルを levels 段階に量子化(0...255)。
+    private static func quantize(_ value: Double, levels: Int) -> UInt8 {
+        let maxIndex = Double(max(1, levels - 1))
+        let idx = min(maxIndex, max(0, (value / 255.0 * maxIndex).rounded()))
+        return UInt8(idx / maxIndex * 255.0)
+    }
+
+    /// チャンネル量子化＋Bayerオーダードディザ。パレットに縛られず色数が多い。
+    private static func ditheredFullColor(_ image: UIImage,
+                                          levels: Int,
+                                          grainAmount: Double,
+                                          saturation: Double) -> UIImage {
+        guard let cg = normalized(image).cgImage else { return image }
+
+        let srcW = CGFloat(cg.width), srcH = CGFloat(cg.height)
+        let resolution = ditherResolution(for: grainAmount)
+        let downScale = min(1, resolution / max(srcW, srcH))
+        let w = max(1, Int(srcW * downScale))
+        let h = max(1, Int(srcH * downScale))
+
+        let bytesPerRow = w * 4
+        var buffer = [UInt8](repeating: 0, count: bytesPerRow * h)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = buffer.withUnsafeMutableBytes({ ptr in
+            CGContext(data: ptr.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                      bytesPerRow: bytesPerRow, space: space, bitmapInfo: bitmapInfo)
+        }) else { return image }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let step = 255.0 / Double(max(1, levels - 1))   // 1量子化ステップ分の幅でディザ
+        for y in 0..<h {
+            let row = y * bytesPerRow
+            for x in 0..<w {
+                let i = row + x * 4
+                let t = (Double(bayer[y & 3][x & 3]) / 16.0 - 0.5) * step
+                let s = saturated(Double(buffer[i]), Double(buffer[i + 1]), Double(buffer[i + 2]), saturation)
+                buffer[i] = quantize(s.r + t, levels: levels)
+                buffer[i + 1] = quantize(s.g + t, levels: levels)
+                buffer[i + 2] = quantize(s.b + t, levels: levels)
+                buffer[i + 3] = 255
+            }
+        }
+
+        guard let small = buffer.withUnsafeMutableBytes({ ptr -> CGImage? in
+            guard let c = CGContext(data: ptr.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                    bytesPerRow: bytesPerRow, space: space, bitmapInfo: bitmapInfo) else { return nil }
+            return c.makeImage()
+        }) else { return image }
+
+        let upScale = outputDimension / CGFloat(max(w, h))
+        let outW = Int(CGFloat(w) * upScale)
+        let outH = Int(CGFloat(h) * upScale)
+        guard let outCtx = CGContext(data: nil, width: outW, height: outH, bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: space, bitmapInfo: bitmapInfo) else {
+            return UIImage(cgImage: small, scale: 1, orientation: .up)
+        }
+        outCtx.interpolationQuality = .none
+        outCtx.draw(small, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+        guard let out = outCtx.makeImage() else {
+            return UIImage(cgImage: small, scale: 1, orientation: .up)
+        }
+        return UIImage(cgImage: out, scale: 1, orientation: .up)
+    }
+
+    /// ファインダー用のフルカラー・ディザ(軽量)。
+    private static func ditherPreviewFullColor(from pixelBuffer: CVPixelBuffer,
+                                               levels: Int,
+                                               grainAmount: Double,
+                                               saturation: Double) -> UIImage? {
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA,
+              let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+
+        let srcW = CVPixelBufferGetWidth(pixelBuffer)
+        let srcH = CVPixelBufferGetHeight(pixelBuffer)
+        guard srcW > 0, srcH > 0 else { return nil }
+
+        let previewResolution = Int(ditherResolution(for: grainAmount))
+        let previewW: Int, previewH: Int
+        if srcW >= srcH {
+            previewW = previewResolution
+            previewH = max(1, Int(Double(previewResolution) * Double(srcH) / Double(srcW)))
+        } else {
+            previewH = previewResolution
+            previewW = max(1, Int(Double(previewResolution) * Double(srcW) / Double(srcH)))
+        }
+
+        let srcBytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let source = baseAddress.assumingMemoryBound(to: UInt8.self)
+        let bytesPerRow = previewW * 4
+        var buffer = [UInt8](repeating: 0, count: bytesPerRow * previewH)
+        let step = 255.0 / Double(max(1, levels - 1))
+
+        for y in 0..<previewH {
+            let srcY = min(srcH - 1, y * srcH / previewH + srcH / previewH / 2)
+            let outRow = y * bytesPerRow
+            for x in 0..<previewW {
+                let srcX = min(srcW - 1, x * srcW / previewW + srcW / previewW / 2)
+                let srcOffset = srcY * srcBytesPerRow + srcX * 4
+                let t = (Double(bayer[y & 3][x & 3]) / 16.0 - 0.5) * step
+                let s = saturated(Double(source[srcOffset + 2]), Double(source[srcOffset + 1]), Double(source[srcOffset]), saturation)
+                let outOffset = outRow + x * 4
+                buffer[outOffset] = quantize(s.r + t, levels: levels)
+                buffer[outOffset + 1] = quantize(s.g + t, levels: levels)
+                buffer[outOffset + 2] = quantize(s.b + t, levels: levels)
+                buffer[outOffset + 3] = 255
+            }
+        }
+
+        let space = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let cgImage = buffer.withUnsafeMutableBytes({ ptr -> CGImage? in
+            guard let context = CGContext(data: ptr.baseAddress, width: previewW, height: previewH,
+                                          bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                                          space: space, bitmapInfo: bitmapInfo) else { return nil }
+            context.interpolationQuality = .none
+            return context.makeImage()
+        }) else { return nil }
+
+        return UIImage(cgImage: cgImage, scale: 1, orientation: .up)
+    }
+
     /// ファインダー用の軽量ディザ。低解像度画像のまま渡し、SwiftUI 側で補間なし拡大する。
     private static func ditherPreviewImage(from pixelBuffer: CVPixelBuffer,
                                            palette: [(r: UInt8, g: UInt8, b: UInt8)],
-                                           grainAmount: Double) -> UIImage? {
+                                           grainAmount: Double,
+                                           saturation: Double = 1.0) -> UIImage? {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
@@ -321,12 +484,8 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
                 let srcX = min(srcW - 1, x * srcW / previewW + srcW / previewW / 2)
                 let srcOffset = srcY * srcBytesPerRow + srcX * 4
                 let t = (Double(bayer[y & 3][x & 3]) / 16.0 - 0.5) * ditherSpread
-                let color = nearestColor(
-                    Double(source[srcOffset + 2]) + t,
-                    Double(source[srcOffset + 1]) + t,
-                    Double(source[srcOffset]) + t,
-                    palette
-                )
+                let s = saturated(Double(source[srcOffset + 2]), Double(source[srcOffset + 1]), Double(source[srcOffset]), saturation)
+                let color = nearestColor(s.r + t, s.g + t, s.b + t, palette)
                 let outOffset = outRow + x * 4
                 buffer[outOffset] = color.r
                 buffer[outOffset + 1] = color.g

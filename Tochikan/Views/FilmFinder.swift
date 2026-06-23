@@ -19,7 +19,7 @@ enum FilmMode: String, CaseIterable, Identifiable {
         case .film:
             return [.standard, .color400, .chrome, .mono]
         case .dot:
-            return [.ditherMono, .ditherPostcard, .ditherSepia, .ditherRiso, .ditherMuted, .ditherGame]
+            return [.ditherMono, .ditherPostcard, .ditherSepia, .ditherRiso, .ditherMuted, .ditherGame, .ditherVivid]
         case .ascii:
             return [.ascii]
         }
@@ -281,6 +281,7 @@ struct FilmCartridgeCard: View {
         case .ditherRiso: Color(red: 0.18, green: 0.36, blue: 0.72)
         case .ditherMuted: Color(red: 0.29, green: 0.48, blue: 0.58)
         case .ditherGame: Color(red: 0.18, green: 0.30, blue: 0.12)
+        case .ditherVivid: Color(red: 0.93, green: 0.16, blue: 0.50)
         }
     }
 
@@ -305,6 +306,7 @@ struct FilmCartridgeCard: View {
         case .ditherRiso: "RISO"
         case .ditherMuted: "DITHER"
         case .ditherGame: "DOT"
+        case .ditherVivid: "POP"
         }
     }
 
@@ -321,6 +323,7 @@ struct FilmCartridgeCard: View {
         case .ditherRiso: "ISO 002"
         case .ditherMuted: "ISO 064"
         case .ditherGame: "ISO 004"
+        case .ditherVivid: "ISO 128"
         }
     }
 
@@ -331,7 +334,7 @@ struct FilmCartridgeCard: View {
         case .ascii: "TXT"
         case .ditherMono: "1BIT"
         case .ditherGame: "DMG"
-        case .ditherPostcard, .ditherSepia, .ditherRiso, .ditherMuted: "DITHER"
+        case .ditherPostcard, .ditherSepia, .ditherRiso, .ditherMuted, .ditherVivid: "DITHER"
         default: "C-41"
         }
     }
@@ -349,6 +352,7 @@ struct FilmCartridgeCard: View {
         case .ditherRiso: "DT-RS"
         case .ditherMuted: "DT-MT"
         case .ditherGame: "DT-GB"
+        case .ditherVivid: "DT-PP"
         }
     }
 
@@ -376,6 +380,8 @@ struct FilmCartridgeCard: View {
             return [Color(red: 0.93, green: 0.91, blue: 0.85), Color(red: 0.50, green: 0.69, blue: 0.65), Color(red: 0.79, green: 0.64, blue: 0.29)]
         case .ditherGame:
             return [Color(red: 0.61, green: 0.74, blue: 0.06), Color(red: 0.19, green: 0.38, blue: 0.19), Color(red: 0.06, green: 0.22, blue: 0.06)]
+        case .ditherVivid:
+            return [Color(red: 0.93, green: 0.11, blue: 0.14), Color(red: 1.0, green: 0.95, blue: 0.0), Color(red: 0.0, green: 0.45, blue: 0.93)]
         }
     }
 }
@@ -418,6 +424,7 @@ struct FilmPreviewModifier: ViewModifier {
         case .ditherRiso: 1.10
         case .ditherMuted: 0.78
         case .ditherGame: 0.30
+        case .ditherVivid: 1.45
         }
     }
 
@@ -434,6 +441,7 @@ struct FilmPreviewModifier: ViewModifier {
         case .ditherRiso: 1.20
         case .ditherMuted: 1.10
         case .ditherGame: 1.25
+        case .ditherVivid: 1.20
         }
     }
 
@@ -450,6 +458,7 @@ struct FilmPreviewModifier: ViewModifier {
         case .ditherRiso: 0.0
         case .ditherMuted: 0.0
         case .ditherGame: 0.0
+        case .ditherVivid: 0.0
         }
     }
 
@@ -466,6 +475,7 @@ struct FilmPreviewModifier: ViewModifier {
         case .ditherRiso: Color(red: 0.30, green: 0.45, blue: 1.0)
         case .ditherMuted: Color(red: 0.45, green: 0.62, blue: 0.60)
         case .ditherGame: Color(red: 0.50, green: 0.85, blue: 0.30)
+        case .ditherVivid: .clear
         }
     }
 
@@ -482,6 +492,7 @@ struct FilmPreviewModifier: ViewModifier {
         case .ditherRiso: 0.10
         case .ditherMuted: 0.12
         case .ditherGame: 0.22
+        case .ditherVivid: 0
         }
     }
 
@@ -507,6 +518,7 @@ struct FilmPreviewModifier: ViewModifier {
         case .ditherRiso: 0.12
         case .ditherMuted: 0.16
         case .ditherGame: 0.18
+        case .ditherVivid: 0.10
         }
     }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import CoreLocation
+import UIKit
 
 /// アプリ全体の入口。Map は収集、Calendar は日付、Notes はテーマで記憶を開く。
 struct RootTabView: View {
@@ -134,73 +135,153 @@ private struct CalendarHomeView: View {
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
            sort: \Pin.createdAt, order: .reverse)
     private var pins: [Pin]
+    @State private var dayCovers: [Date: UIImage] = [:]
+
+    private let calendar = Calendar.current
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+    private let weekdaySymbols = ["日", "月", "火", "水", "木", "金", "土"]
 
     var body: some View {
-        List {
-            // セッション = 日。その日の記録をまとめ、タップでその日の詳細へ。
-            Section {
-                ForEach(daySummaries) { day in
-                    NavigationLink {
-                        DayDetailView(date: day.date)
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack(spacing: 2) {
-                                Text(day.day)
-                                    .font(.az(24, .bold))
-                                Text(day.month)
-                                    .font(.az(10, .bold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(width: 52, height: 52)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(day.title)
-                                    .font(.az(16, .bold))
-                                Text("\(day.count)件の記録")
-                                    .font(.az(12))
-                                    .foregroundStyle(.secondary)
+        Group {
+            if pins.isEmpty {
+                ContentUnavailableView("まだ記録がありません", systemImage: "calendar.badge.plus")
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 28) {
+                            ForEach(months, id: \.self) { month in
+                                monthSection(month).id(month)
                             }
                         }
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 16)
                     }
+                    .onAppear { proxy.scrollTo(currentMonth, anchor: .bottom) }
                 }
-            } header: {
-                Text("日付で振り返る")
             }
         }
         .navigationTitle("カレンダー")
-        .overlay {
-            if pins.isEmpty {
-                ContentUnavailableView("まだ記録がありません", systemImage: "calendar.badge.plus")
+        .task(id: pins.count) { await loadCovers() }
+    }
+
+    // MARK: - 月セクション
+
+    private func monthSection(_ month: Date) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(monthTitle(month))
+                .font(.az(18, .bold))
+
+            HStack(spacing: 6) {
+                ForEach(weekdaySymbols, id: \.self) { s in
+                    Text(s)
+                        .font(.az(11, .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(0..<leadingBlanks(month), id: \.self) { _ in
+                    Color.clear.frame(height: 60)
+                }
+                ForEach(daysInMonth(month), id: \.self) { day in
+                    dayCell(day)
+                }
             }
         }
     }
 
-    private var daySummaries: [DaySummary] {
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: pins) { pin in
-            calendar.startOfDay(for: pin.createdAt)
+    @ViewBuilder
+    private func dayCell(_ day: Date) -> some View {
+        if pinsByDay[day] != nil {
+            NavigationLink {
+                DayDetailView(date: day)
+            } label: {
+                dayCellContent(day, hasPins: true)
+            }
+            .buttonStyle(.plain)
+        } else {
+            dayCellContent(day, hasPins: false)
         }
-        return grouped
-            .map { day, pins in DaySummary(date: day, pins: pins) }
-            .sorted { $0.date > $1.date }
     }
 
-    private struct DaySummary: Identifiable {
-        let date: Date
-        let count: Int
-        let title: String
-
-        var id: Date { date }
-        var day: String { String(Calendar.current.component(.day, from: date)) }
-        var month: String { "\(Calendar.current.component(.month, from: date))月" }
-
-        init(date: Date, pins: [Pin]) {
-            self.date = date
-            self.count = pins.count
-            self.title = pins.first?.displayName ?? "街歩きログ"
+    private func dayCellContent(_ day: Date, hasPins: Bool) -> some View {
+        let image = dayCovers[day]
+        return ZStack {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 46, height: 58)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.85), lineWidth: 1.5))
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+            }
+            Text("\(calendar.component(.day, from: day))")
+                .font(.az(14, hasPins ? .bold : .regular))
+                .foregroundStyle(image != nil ? Color.white : (hasPins ? Color.primary : Color.secondary))
+                .shadow(color: image != nil ? .black.opacity(0.6) : .clear, radius: 2)
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 60)
+    }
+
+    // MARK: - 日付計算
+
+    private var pinsByDay: [Date: [Pin]] {
+        Dictionary(grouping: pins) { calendar.startOfDay(for: $0.createdAt) }
+    }
+
+    private var currentMonth: Date { startOfMonth(Date()) }
+
+    /// 最古の記録月 → 今月 までの各月初日(昇順)。
+    private var months: [Date] {
+        let earliest = pins.map(\.createdAt).min().map(startOfMonth) ?? currentMonth
+        var result: [Date] = []
+        var m = earliest
+        while m <= currentMonth {
+            result.append(m)
+            guard let next = calendar.date(byAdding: .month, value: 1, to: m) else { break }
+            m = next
+        }
+        return result
+    }
+
+    private func startOfMonth(_ date: Date) -> Date {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
+    }
+
+    private func daysInMonth(_ month: Date) -> [Date] {
+        guard let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
+        return range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: month) }
+    }
+
+    private func leadingBlanks(_ month: Date) -> Int {
+        let weekday = calendar.component(.weekday, from: month)   // 1=日
+        return weekday - 1
+    }
+
+    private func monthTitle(_ month: Date) -> String {
+        let c = calendar.dateComponents([.year, .month], from: month)
+        return "\(c.month ?? 0)月 \(c.year ?? 0)"
+    }
+
+    // MARK: - その日の代表写真
+
+    private func loadCovers() async {
+        for (day, dayPins) in pinsByDay where dayCovers[day] == nil {
+            guard let pin = dayPins.max(by: { $0.createdAt < $1.createdAt }),
+                  let cid = coverPhotoId(of: pin),
+                  let photo = (pin.photos ?? []).first(where: { $0.id == cid }),
+                  let data = MediaStore.load(photo.fileName),
+                  let img = UIImage(data: data) else { continue }
+            dayCovers[day] = img
+        }
+    }
+
+    private func coverPhotoId(of pin: Pin) -> UUID? {
+        if let cid = pin.coverPhotoId { return cid }
+        return (pin.photos ?? []).sorted { $0.order < $1.order }.first?.id
     }
 }
 

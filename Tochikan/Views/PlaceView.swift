@@ -114,9 +114,34 @@ struct PlaceView: View {
                         .font(.az(15))
                 }
             }
+            if isFoodPlace(place), let tabelog = tabelogSearchURL(for: place) {
+                Link(destination: tabelog) {
+                    Label("食べログで探す", systemImage: "fork.knife")
+                        .font(.az(15))
+                }
+            }
             Text("\(activePins(place).count) 件の記録")
                 .font(.az(13)).foregroundStyle(.secondary)
         }
+    }
+
+    // MARK: - 食べログ検索リンク
+
+    /// 飲食系カテゴリ(カテゴリ不明も飲食記録が多いので含める)。
+    private func isFoodPlace(_ place: Place) -> Bool {
+        let food: Set<PinCategory> = [.restaurant, .cafe, .bakery, .brewery, .distillery, .foodMarket, .nightlife, .winery]
+        guard let category = place.category else { return true }
+        return food.contains(category)
+    }
+
+    /// 店名＋エリアで食べログのキーワード検索URLを作る(公式APIが無いので“検索”まで)。
+    private func tabelogSearchURL(for place: Place) -> URL? {
+        let name = place.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        let area = place.location.subLocality ?? place.location.locality ?? ""
+        let query = area.isEmpty ? name : "\(name) \(area)"
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
+        return URL(string: "https://tabelog.com/rstLst/?sw=\(encoded)")
     }
 
     // MARK: - Place編集
