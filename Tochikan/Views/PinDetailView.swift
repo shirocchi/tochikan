@@ -129,13 +129,15 @@ struct PinDetailView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .withGlobalKeyboardToolbar()
         .task { await load() }
         .onDisappear { player.stop() }
     }
 
     private func saveToCameraRoll(_ pin: Pin) async {
         let datas = (pin.photos ?? []).sorted { $0.order < $1.order }.compactMap { MediaStore.load($0.fileName) }
-        switch await PhotoExporter.saveToLibrary(datas) {
+        let location = CLLocationCoordinate2D(latitude: pin.location.latitude, longitude: pin.location.longitude)
+        switch await PhotoExporter.saveToLibrary(datas, date: pin.createdAt, location: location) {
         case .saved:  saveResult = "カメラロールに保存しました"
         case .denied: saveResult = "写真の追加が許可されていません(設定で許可してください)"
         case .failed: saveResult = "保存に失敗しました"
@@ -190,12 +192,6 @@ struct PinDetailView: View {
                         .background(.black, in: Capsule())
                 }
 
-                if !pin.comment.isEmpty {
-                    Text(pin.comment)
-                        .font(.az(15)).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-
                 // タイトル(タップで編集)
                 Button {
                     titleDraft = pin.aiTitle ?? ""
@@ -247,12 +243,15 @@ struct PinDetailView: View {
 
                 placeAssignmentSection(pin)
 
-                // ── 写真ギャラリー
+                // ── 写真ギャラリーとコメント
                 if !units.isEmpty {
                     if units.count > 1 { photoIcons(units, currentCoverId: currentCoverId) }
                     selectedMedia(units)
                     coverButton(pin: pin, units: units, currentCoverId: currentCoverId)
                 }
+                
+                PinCommentField(pin: pin)
+                    .padding(.top, units.isEmpty ? 0 : 8)
 
                 // ── 環境音
                 if let clips = pin.audioClips, !clips.isEmpty {
@@ -355,6 +354,18 @@ struct PinDetailView: View {
                                                selected: pickerPin.assignedPlaceId == nil)
                             }
                             .buttonStyle(.plain)
+                            
+                            if pickerPin.assignedPlaceId == nil {
+                                Button {
+                                    createNewPlace(for: pickerPin)
+                                } label: {
+                                    placeChoiceRow(title: "ここを新しい場所として登録",
+                                                   subtitle: "この記録の場所を基準に新しいPlaceを作成",
+                                                   systemImage: "plus.app",
+                                                   selected: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
 
                         Section("場所") {
@@ -581,6 +592,31 @@ struct PinDetailView: View {
         targetPin.updatedAt = Date()
         try? context.save()
         self.pin = targetPin
+    }
+
+    private func createNewPlace(for targetPin: Pin) {
+        placePickerContext = nil
+        Task { @MainActor in
+            let placeName = targetPin.aiTitle ?? targetPin.displayName
+            let place = Place(name: placeName, location: targetPin.location, authorId: LocalIdentity.current)
+            place.category = targetPin.category
+            
+            // 代表写真のIDも継承する
+            if let cid = targetPin.coverPhotoId {
+                place.coverPhotoId = cid
+            } else if let photos = targetPin.photos, let first = photos.sorted(by: { $0.order < $1.order }).first {
+                place.coverPhotoId = first.id
+            }
+            
+            context.insert(place)
+            
+            targetPin.placeId = place.id
+            targetPin.placeDetached = false
+            targetPin.updatedAt = Date()
+            
+            try? context.save()
+            self.pin = targetPin
+        }
     }
 
     private func placeId(for candidate: MapPlaceCandidate) -> UUID {

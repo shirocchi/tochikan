@@ -232,12 +232,7 @@ struct PinFormView: View {
             secondaryAction: { event in if event.phase == .ended { cycleFilmPreset() } }
         )
         .statusBarHidden(finderProgress > 0.05)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("閉じる") { commentFocused = false }
-            }
-        }
+        .withGlobalKeyboardToolbar()
         .sheet(isPresented: $showArtifactList) {
             artifactList
         }

@@ -11,12 +11,21 @@ struct DayDetailView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var allPins: [Pin]
     @State private var photoImages: [UUID: UIImage] = [:]
+    
+    @Query private var diaries: [DailyDiary]
+    @State private var diaryText: String = ""
+
+    init(date: Date) {
+        self.date = date
+        let targetDate = date
+        _diaries = Query(filter: #Predicate<DailyDiary> { $0.date == targetDate && $0.deletedAt == nil })
+    }
 
     var body: some View {
         List {
             headerSection
             placesSection
-            recordsSection
+            timelineSection
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -26,6 +35,15 @@ struct DayDetailView: View {
             }
         }
         .task { await loadPhotos() }
+        .onAppear {
+            if let diary = diaries.first {
+                diaryText = diary.text
+            }
+        }
+        .onChange(of: diaryText) { _, newValue in
+            syncDiary()
+        }
+        .withGlobalKeyboardToolbar()
     }
 
     // MARK: - 導出データ
@@ -34,7 +52,7 @@ struct DayDetailView: View {
         let calendar = Calendar.current
         return allPins
             .filter { calendar.isDate($0.createdAt, inSameDayAs: date) }
-            .sorted { $0.createdAt > $1.createdAt }
+            .sorted { $0.createdAt < $1.createdAt }
     }
 
     private var visitedPlaces: [Place] {
@@ -61,12 +79,19 @@ struct DayDetailView: View {
         let pins = dayPins
         Section {
             if let region = boundingRegion(for: pins) {
-                Map(initialPosition: .region(region), interactionModes: []) {
+                Map(initialPosition: .region(region)) {
                     ForEach(pins) { pin in
-                        Marker(pin.displayName, coordinate: pin.location.coordinate)
+                        Annotation(pin.displayName, coordinate: pin.location.coordinate) {
+                            NavigationLink(destination: PinDetailView(pinId: pin.id)) {
+                                iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other, size: 32)
+                                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                                    .shadow(radius: 2)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
-                .frame(height: 160)
+                .frame(height: 240)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .listRowInsets(EdgeInsets())
             }
@@ -88,8 +113,7 @@ struct DayDetailView: View {
                         PlaceView(placeId: place.id)
                     } label: {
                         HStack(spacing: 12) {
-                            iconCircle(photoId: placeCoverId(place), fallback: place.category ?? .other)
-                                .frame(width: 44, height: 44)
+                            iconCircle(photoId: placeCoverId(place), fallback: place.category ?? .other, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(place.name.isEmpty ? "(名称未設定の場所)" : place.name)
                                     .font(.az(15, .bold))
@@ -104,29 +128,17 @@ struct DayDetailView: View {
         }
     }
 
-    // MARK: - 記録一覧
+    // MARK: - タイムライン
 
-    private var recordsSection: some View {
-        Section("記録") {
-            ForEach(dayPins) { pin in
-                NavigationLink {
-                    PinDetailView(pinId: pin.id)
-                } label: {
-                    HStack(spacing: 12) {
-                        iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other)
-                            .frame(width: 52, height: 52)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(pin.displayName).font(.az(15, .bold))
-                            if !pin.comment.isEmpty {
-                                Text(pin.comment).font(.az(12)).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            Text(pin.createdAt.formatted(date: .omitted, time: .shortened))
-                                .font(.az(11)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+    private var timelineSection: some View {
+        Section("タイムライン") {
+            let pins = dayPins
+            ForEach(pins) { pin in
+                timelineRow(pin: pin)
             }
             .onDelete { offsets in deletePins(at: offsets) }
+            
+            diaryTimelineRow
         }
     }
 
@@ -140,18 +152,129 @@ struct DayDetailView: View {
         try? context.save()
     }
 
+    private func timelineRow(pin: Pin) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            // 左列: 時間
+            Text(pin.createdAt.formatted(date: .omitted, time: .shortened))
+                .font(.az(14, .bold))
+                .foregroundStyle(.tint)
+                .frame(width: 50, height: 36, alignment: .trailing)
+            
+            // 中列: アイコンと縦線
+            VStack(spacing: 0) {
+                iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other, size: 36)
+                    .overlay(Circle().stroke(Color(uiColor: .systemGroupedBackground), lineWidth: 4))
+                    .zIndex(1)
+                
+                Rectangle()
+                    .fill(Color.accentColor.opacity(0.3))
+                    .frame(width: 2)
+            }
+            .frame(width: 36)
+            
+            // 右列: コンテンツ
+            VStack(alignment: .leading, spacing: 8) {
+                NavigationLink(destination: PinDetailView(pinId: pin.id)) {
+                    HStack {
+                        Text(pin.displayName)
+                            .font(.az(15, .bold))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                
+                PinCommentField(pin: pin)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    
+                    // 左向きの吹き出しの三角形
+                    Rectangle()
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                        .frame(width: 14, height: 14)
+                        .rotationEffect(.degrees(45))
+                        .offset(x: -4, y: 11)
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private var diaryTimelineRow: some View {
+        HStack(alignment: .top, spacing: 12) {
+            // 左列: 日記アイコン
+            Image(systemName: "book.pages")
+                .font(.az(16, .bold))
+                .foregroundStyle(.tint)
+                .frame(width: 50, height: 36, alignment: .trailing)
+            
+            // 中列: ノード (縦線はここで終了)
+            VStack(spacing: 0) {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 14, height: 14)
+                    .background(Circle().fill(Color(uiColor: .systemGroupedBackground)).frame(width: 22, height: 22))
+                    .frame(width: 36, height: 36)
+            }
+            .frame(width: 36)
+            
+            // 右列: 入力欄
+            TextField("この日の思い出を書き留める...", text: $diaryText, axis: .vertical)
+                .font(.az(14))
+                .lineLimit(4...10)
+                .padding(14)
+                .background(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.accentColor.opacity(0.1))
+                    
+                    Rectangle()
+                        .fill(Color.accentColor.opacity(0.1))
+                        .frame(width: 14, height: 14)
+                        .rotationEffect(.degrees(45))
+                        .offset(x: -4, y: 11)
+                }
+                .padding(.bottom, 24)
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 24, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func syncDiary() {
+        if let diary = diaries.first {
+            if diary.text != diaryText {
+                diary.text = diaryText
+                diary.updatedAt = Date()
+            }
+        } else if !diaryText.isEmpty {
+            let newDiary = DailyDiary(date: date, text: diaryText)
+            context.insert(newDiary)
+            try? context.save()
+        }
+    }
+
     // MARK: - 小物
 
     @ViewBuilder
-    private func iconCircle(photoId: UUID?, fallback: PinCategory? = nil) -> some View {
+    private func iconCircle(photoId: UUID?, fallback: PinCategory? = nil, size: CGFloat = 60) -> some View {
         if let photoId, let img = photoImages[photoId] {
             Image(uiImage: img).resizable().scaledToFill()
-                .frame(width: 60, height: 60).clipShape(Circle())
+                .frame(width: size, height: size).clipShape(Circle())
         } else if let fallback {
             Image(systemName: fallback.symbolName).foregroundStyle(.white)
-                .frame(width: 60, height: 60).background(fallback.tint, in: Circle())
+                .font(.system(size: size * 0.45))
+                .frame(width: size, height: size).background(fallback.tint, in: Circle())
         } else {
-            Color.gray.opacity(0.2).frame(width: 60, height: 60).clipShape(Circle())
+            Color.gray.opacity(0.2).frame(width: size, height: size).clipShape(Circle())
         }
     }
 

@@ -13,14 +13,21 @@ struct MapScreen: View {
     private var pins: [Pin]
     @Query(filter: #Predicate<Place> { $0.deletedAt == nil })
     private var places: [Place]
+    @Query(filter: #Predicate<UserCollection> { $0.deletedAt == nil })
+    private var userCollections: [UserCollection]
 
     @Environment(WalkSession.self) private var walk
     @Environment(LocationManager.self) private var locationManager
 
     @State private var camera: MapCameraPosition = .automatic
+    @State private var cameraDistance: Double = 1000 // デフォルト1km程度
     @State private var walkBaseline = 0
     @State private var activeSheet: AppSheet?
     @State private var hasCenteredOnUser = false
+    @State private var showingPlaceSheet = false
+    @State private var searchResults: [MapPlaceCandidate] = []
+    @State private var isSearchActive = false
+    @State private var selectedSearchCandidate: MapPlaceCandidate?
     @State private var coverImages: [UUID: UIImage] = [:]   // pin.id -> cover
     @State private var placeCovers: [UUID: UIImage] = [:]   // place.id -> cover
     @State private var mapStyleIndex = 0
@@ -76,34 +83,28 @@ struct MapScreen: View {
         ZStack {
             Map(position: $camera) {
                 UserAnnotation()
-
-                // Place 単位(まとめた場所)
-                ForEach(activePlaces) { place in
-                    Annotation(place.name, coordinate: place.location.coordinate) {
-                        PinMarker(image: placeCover(place), category: place.category ?? .other,
-                                  badge: activePins(in: place).count)
-                            .padding(12)
-                            .contentShape(Rectangle())
-                            .onTapGesture { activeSheet = .place(placeId: place.id) }
-                    }
-                    .annotationTitles(.hidden)
+                
+                if !isSearchActive {
+                    placeAnnotations
+                    loosePinAnnotations
                 }
-
-                // 未所属ピン
-                ForEach(loosePins) { pin in
-                    Annotation(pin.displayName, coordinate: pin.location.coordinate) {
-                        PinMarker(image: coverImages[pin.id], category: pin.category ?? .other, badge: 0)
-                            .padding(12)
-                            .contentShape(Rectangle())
-                            .onTapGesture { activeSheet = .pinDetail(pinId: pin.id) }
-                    }
-                    .annotationTitles(.hidden)
-                }
+                searchResultAnnotations
             }
             .mapStyle(currentMapStyle)
             .mapControls { MapCompass() }       // コンパスは地図上に表示
             .ignoresSafeArea()
+            .overlay(alignment: .top) {
+                MapSearchOverlay(
+                    searchResults: $searchResults,
+                    isSearchActive: $isSearchActive,
+                    selectedSearchCandidate: $selectedSearchCandidate,
+                    camera: $camera
+                )
+            }
             .overlay(alignment: .bottomTrailing) { controls }
+        }
+        .onMapCameraChange(frequency: .continuous) { ctx in
+            cameraDistance = ctx.camera.distance
         }
         .onChange(of: locationManager.currentLocation) { _, newValue in
             centerOnUserIfNeeded(newValue)
@@ -126,6 +127,55 @@ struct MapScreen: View {
         }
         .alert(portMessage ?? "", isPresented: Binding(get: { portMessage != nil }, set: { if !$0 { portMessage = nil } })) {
             Button("OK") {}
+        }
+    }
+
+    // MARK: - マップコンテンツ
+
+    @MapContentBuilder
+    private var placeAnnotations: some MapContent {
+        ForEach(activePlaces) { place in
+            Annotation(place.name, coordinate: place.location.coordinate) {
+                PinMarker(image: placeCover(place),
+                          category: place.category ?? .other,
+                          badge: activePins(in: place).count,
+                          borderColorHex: place.collections?.first?.colorHex,
+                          listIconName: place.collections?.first?.systemIconName,
+                          cameraDistance: cameraDistance)
+                    .padding(12)
+                    .contentShape(Rectangle())
+                    .onTapGesture { activeSheet = .place(placeId: place.id) }
+            }
+            .annotationTitles(.hidden)
+        }
+    }
+
+    @MapContentBuilder
+    private var loosePinAnnotations: some MapContent {
+        ForEach(loosePins) { pin in
+            Annotation(pin.displayName, coordinate: pin.location.coordinate) {
+                PinMarker(image: coverImages[pin.id], category: pin.category ?? .other, badge: 0, cameraDistance: cameraDistance)
+                    .padding(12)
+                    .contentShape(Rectangle())
+                    .onTapGesture { activeSheet = .pinDetail(pinId: pin.id) }
+            }
+            .annotationTitles(.hidden)
+        }
+    }
+
+    @MapContentBuilder
+    private var searchResultAnnotations: some MapContent {
+        ForEach(searchResults, id: \.id) { candidate in
+            Annotation(candidate.name, coordinate: candidate.coordinate) {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.red)
+                    .background(Circle().fill(.white).padding(4))
+                    .onTapGesture {
+                        selectedSearchCandidate = candidate
+                    }
+            }
+            .annotationTitles(.visible)
         }
     }
 
@@ -229,7 +279,13 @@ struct MapScreen: View {
     // MARK: - ロジック
 
     private var activePlaces: [Place] {
-        places.filter { !activePins(in: $0).isEmpty }
+        // SwiftDataの逆引きリレーション（place.collections）が不安定なため、
+        // UserCollection側から持っているPlaceのIDをすべて収集する。
+        let placesInCollections = Set(userCollections.compactMap { $0.places }.flatMap { $0 }.map { $0.id })
+        
+        return places.filter { place in 
+            !activePins(in: place).isEmpty || placesInCollections.contains(place.id)
+        }
     }
 
     private func activePins(in place: Place) -> [Pin] {
@@ -305,41 +361,86 @@ private struct PinMarker: View {
     let image: UIImage?
     let category: PinCategory
     var badge: Int = 0
+    var borderColorHex: String? = nil
+    var listIconName: String? = nil
+    var cameraDistance: Double = 1000
+
+    private var scale: Double {
+        // 距離が2000m以内なら1.0(等倍)、15000m以上なら0.3、その間は線形補間
+        if cameraDistance < 2000 {
+            return 1.0
+        } else if cameraDistance > 15000 {
+            return 0.3
+        } else {
+            let ratio = (cameraDistance - 2000) / 13000
+            return 1.0 - (0.7 * ratio)
+        }
+    }
 
     var body: some View {
+        let borderColor = borderColorHex.flatMap { Color(hex: $0) } ?? .white
+        let isDot = scale <= 0.4
+
         VStack(spacing: 0) {
             ZStack {
-                Group {
-                    if let image {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
-                        Image(systemName: category.symbolName)
-                            .font(.az(18, .bold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(category.tint)
+                if isDot {
+                    // 点としての表示
+                    Circle()
+                        .fill(category.tint)
+                        .frame(width: 26, height: 26) // 20から少し大きく
+                        .overlay(Circle().stroke(borderColor, lineWidth: 2))
+                        .shadow(radius: 1)
+                } else {
+                    // 通常のアイコン表示
+                    Group {
+                        if let image {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        } else if let listIconName {
+                            if UIImage(systemName: listIconName) != nil {
+                                Image(systemName: listIconName)
+                                    .font(.az(18, .bold)).foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background(borderColorHex.flatMap { Color(hex: $0) } ?? category.tint)
+                            } else {
+                                Text(listIconName)
+                                    .font(.system(size: 32)) // 24から少し大きく
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background(borderColorHex.flatMap { Color(hex: $0) } ?? category.tint)
+                            }
+                        } else {
+                            Image(systemName: category.symbolName)
+                                .font(.az(18, .bold)).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(category.tint)
+                        }
                     }
-                }
-                .frame(width: 46, height: 46)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(.white, lineWidth: 3))
-                .shadow(radius: 2)
-                .overlay(alignment: .topTrailing) {
-                    if badge > 1 {
-                        Text("\(badge)")
-                            .font(.az(11, .bold)).foregroundStyle(.white)
-                            .padding(5).background(.red, in: Circle())
-                            .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                            .offset(x: 4, y: -4)
+                    .frame(width: 56, height: 56) // 46から少し大きく
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(borderColor, lineWidth: 3))
+                    .shadow(radius: 2)
+                    .overlay(alignment: .topTrailing) {
+                        if badge > 1 {
+                            Text("\(badge)")
+                                .font(.az(11, .bold)).foregroundStyle(.white)
+                                .padding(5).background(.red, in: Circle())
+                                .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                                .offset(x: 4, y: -4)
+                        }
                     }
                 }
             }
-            PinPointer()
-                .fill(.white)
-                .frame(width: 16, height: 9)
-                .shadow(radius: 1)
+            if !isDot {
+                PinPointer()
+                    .fill(.white)
+                    .frame(width: 20, height: 11) // 16x9から少し大きく
+                    .shadow(radius: 1)
+            }
         }
-        // 三角の先端が座標に来るよう少し上げる
-        .offset(y: -27)
+        .scaleEffect(scale)
+        // 三角の先端が座標に来るよう少し上げる（等倍時は -32、点の場合は -10 など調整）
+        .offset(y: isDot ? 0 : -32 * scale)
+        .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.7), value: isDot)
+        .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.7), value: scale)
     }
 }
 

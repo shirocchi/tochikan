@@ -36,6 +36,9 @@ final class Place {
     @Relationship(deleteRule: .nullify, inverse: \Pin.place)
     var pins: [Pin]? = []
 
+    // この Place が登録されているカスタムリスト(コレクション)。
+    var collections: [UserCollection]? = []
+
     init(name: String, location: PlaceLocation, authorId: UUID) {
         self.id = UUID()
         self.authorId = authorId

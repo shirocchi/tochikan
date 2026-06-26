@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import MapKit
 
-struct MapPlaceCandidate: Identifiable, Sendable {
+struct MapPlaceCandidate: Identifiable, Sendable, Equatable {
     let id: String
     let name: String
     let latitude: Double

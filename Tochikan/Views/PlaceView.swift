@@ -14,6 +14,9 @@ struct PlaceView: View {
            sort: \Place.updatedAt, order: .reverse)
     private var allPlaces: [Place]
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var allPins: [Pin]
+    @Query(filter: #Predicate<UserCollection> { $0.deletedAt == nil },
+           sort: \UserCollection.updatedAt, order: .reverse)
+    private var collections: [UserCollection]
     @State private var place: Place?
     @State private var photoImages: [UUID: UIImage] = [:]   // photo.id -> image
     @State private var editorContext: PlaceEditorContext?
@@ -25,6 +28,7 @@ struct PlaceView: View {
     @State private var editMapItemIdentifier = ""
     @State private var editPointOfInterestCategory = ""
     @State private var editSourceLabel = ""
+    @State private var showingCollectionSheet = false
 
     /// 後から組み込める範囲(手動操作なので少し広め)。
     private let addRadius: CLLocationDistance = 150
@@ -61,8 +65,18 @@ struct PlaceView: View {
         .toolbar {
             if let place {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("編集") { beginEditing(place) }
+                    Menu {
+                        Button("リストに追加・管理", systemImage: "list.bullet.rectangle") { showingCollectionSheet = true }
+                        Button("編集", systemImage: "pencil") { beginEditing(place) }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }
+            }
+        }
+        .sheet(isPresented: $showingCollectionSheet) {
+            if let place {
+                PlaceCollectionManagerView(place: place)
             }
         }
         .sheet(item: $editorContext) { editorContext in
@@ -127,10 +141,10 @@ struct PlaceView: View {
 
     // MARK: - 食べログ検索リンク
 
-    /// 飲食系カテゴリ(カテゴリ不明も飲食記録が多いので含める)。
+    /// 飲食系カテゴリ。
     private func isFoodPlace(_ place: Place) -> Bool {
         let food: Set<PinCategory> = [.restaurant, .cafe, .bakery, .brewery, .distillery, .foodMarket, .nightlife, .winery]
-        guard let category = place.category else { return true }
+        guard let category = place.category else { return false }
         return food.contains(category)
     }
 

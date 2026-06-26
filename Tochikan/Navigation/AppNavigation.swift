@@ -19,7 +19,7 @@ enum AppTab: String, Hashable, CaseIterable {
         switch self {
         case .map: "地図"
         case .calendar: "カレンダー"
-        case .notes: "ノート"
+        case .notes: "リスト"
         case .capture: "記録"
         }
     }
@@ -28,7 +28,7 @@ enum AppTab: String, Hashable, CaseIterable {
         switch self {
         case .map: "map"
         case .calendar: "calendar"
-        case .notes: "book.pages"
+        case .notes: "list.bullet.rectangle"
         case .capture: "plus"
         }
     }

@@ -36,7 +36,7 @@ struct RootTabView: View {
             .tag(AppTab.calendar)
 
             NavigationStack {
-                NotesHomeView()
+                ListsHomeView()
             }
             .tabItem { tabIcon(.notes) }
             .tag(AppTab.notes)
@@ -161,7 +161,12 @@ private struct CalendarHomeView: View {
             }
         }
         .navigationTitle("カレンダー")
-        .task(id: pins.count) { await loadCovers() }
+        .onAppear {
+            Task { await loadCovers() }
+        }
+        .onChange(of: pins) { _, _ in
+            Task { await loadCovers() }
+        }
     }
 
     // MARK: - 月セクション
@@ -270,11 +275,13 @@ private struct CalendarHomeView: View {
 
     private func loadCovers() async {
         for (day, dayPins) in pinsByDay where dayCovers[day] == nil {
-            guard let pin = dayPins.max(by: { $0.createdAt < $1.createdAt }),
-                  let cid = coverPhotoId(of: pin),
-                  let photo = (pin.photos ?? []).first(where: { $0.id == cid }),
+            // 写真を持っているピンを探し、その写真を表示する
+            guard let pinWithPhoto = dayPins.first(where: { ($0.photos ?? []).isEmpty == false }),
+                  let cid = coverPhotoId(of: pinWithPhoto),
+                  let photo = (pinWithPhoto.photos ?? []).first(where: { $0.id == cid }),
                   let data = MediaStore.load(photo.fileName),
                   let img = UIImage(data: data) else { continue }
+            
             dayCovers[day] = img
         }
     }
@@ -285,7 +292,7 @@ private struct CalendarHomeView: View {
     }
 }
 
-private struct NotesHomeView: View {
+private struct ListsHomeView: View {
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
            sort: \Pin.updatedAt, order: .reverse)
     private var pins: [Pin]
@@ -293,11 +300,19 @@ private struct NotesHomeView: View {
     var body: some View {
         List {
             Section {
-                themeRow(title: "今日のこと", subtitle: "日付ごとの記録から書き留める", systemImage: "sun.max")
-                themeRow(title: "また行きたい", subtitle: "お気に入りや気になる場所を束ねる", systemImage: "heart")
-                themeRow(title: "音の記憶", subtitle: "環境音つきの記録から文章にする", systemImage: "waveform")
+                NavigationLink(destination: CollectionListView()) {
+                    themeRow(title: "自分のリスト", subtitle: "作成したお気に入りやまとめ", systemImage: "list.bullet.rectangle")
+                }
             } header: {
-                Text("テーマ")
+                Text("あなたのリスト")
+            }
+            
+            Section {
+                NavigationLink(destination: MagazineListView()) {
+                    themeRow(title: "人気リスト", subtitle: "おすすめの特集や公式リストを探す", systemImage: "star.fill")
+                }
+            } header: {
+                Text("みつける")
             }
 
             if !recentPins.isEmpty {
@@ -318,12 +333,7 @@ private struct NotesHomeView: View {
                 }
             }
         }
-        .navigationTitle("ノート")
-        .overlay {
-            if pins.isEmpty {
-                ContentUnavailableView("書き留める素材がありません", systemImage: "book.pages")
-            }
-        }
+        .navigationTitle("リスト")
     }
 
     private var recentPins: [Pin] {

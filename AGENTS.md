@@ -33,6 +33,7 @@ xcrun devicectl device install app --device CE7BD391-CBA0-58A4-8C98-A2542C73A2C1
 - **セッション = 「日ごと」でピンから導出**(専用モデルは無い)。`createdAt` の同日でまとめる。`DayDetailView(date:)`。
   - ※以前あった時間ベースの `Walk` @Model は**廃止済み**。街歩きモードは Live Activity 表示のみ(`WalkSession`)。
 - 画像/音声の実体は `MediaStore`(Application Support/Media)に保存、DBは `fileName` 参照。
+  - **【重要: 今後の同期戦略】** 今後iCloud(CloudKit)同期を実装する際は、SwiftDataの `@Attribute(.externalStorage)` に丸投げするのではなく、**「自前で画像ファイルを同期するアプローチ（カスタム同期）」**をとる方針で決定済み。将来の自前サーバー（Web版）移行を見据え、ファイルベースの管理を維持するため。
 - 匿名ID: `LocalIdentity.current`(端末内UUID)を全 `authorId` に。
 
 ## 主要機能と場所
