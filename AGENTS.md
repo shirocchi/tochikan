@@ -34,6 +34,7 @@ xcrun devicectl device install app --device CE7BD391-CBA0-58A4-8C98-A2542C73A2C1
   - ※以前あった時間ベースの `Walk` @Model は**廃止済み**。街歩きモードは Live Activity 表示のみ(`WalkSession`)。
 - 画像/音声の実体は `MediaStore`(Application Support/Media)に保存、DBは `fileName` 参照。
   - **【重要: 今後の同期戦略】** 今後iCloud(CloudKit)同期を実装する際は、SwiftDataの `@Attribute(.externalStorage)` に丸投げするのではなく、**「自前で画像ファイルを同期するアプローチ（カスタム同期）」**をとる方針で決定済み。将来の自前サーバー（Web版）移行を見据え、ファイルベースの管理を維持するため。
+- **UserCollection**(リスト): ユーザーが作成した「自作リスト」や公式の「人気リスト」。アイコンはSF Symbolではなく絵文字(Emoji)で管理。
 - 匿名ID: `LocalIdentity.current`(端末内UUID)を全 `authorId` に。
 
 ## 主要機能と場所
@@ -42,7 +43,7 @@ xcrun devicectl device install app --device CE7BD391-CBA0-58A4-8C98-A2542C73A2C1
 - **カメラ体験**(`InstantCameraSession` + 共有 `FilmFinder.swift`): フォームとロック画面拡張で**同じ**ファインダー(FILM/DOT/ASC、フィルムLCD、グレイン、Camera Control対応)。
 - **フィルム/ディザ**(`ImageProcessing.swift` の `FilmPreset`): FILM(standard/color400/chrome/mono)、DOT(各種パレットディザ + **VIVID**=フルカラー216色量子化ディザ+彩度ブースト)、ASC(ASCII)。最終画像= `filmPreset.render(croppedToAspectFill(image,aspect), grain)`。
 - **ロック画面記録**(`TochikanCapture` 拡張 + `Shared/TochikanCaptureIntent.swift`(CameraCaptureIntent) + `TochikanWidgets/CaptureControl.swift`): コントロールセンター/カメラコントロールから端末を解除せず撮影 → `session.sessionContentURL` に書き出し → 復帰後 `LockedCaptureIngest` が取り込んでピン化。拡張点 `EXExtensionPointIdentifier=com.apple.securecapture`、App Group不要。
-- **タブ**(`RootTabView`): 地図/カレンダー/ノート + 右端「＋」(選択タブにせず即記録フォーム提示、閉じたら元タブ復帰)。
+- **タブ**(`RootTabView`): 地図/カレンダー/リスト(旧ノート・マガジン) + 右端「＋」(選択タブにせず即記録フォーム提示、閉じたら元タブ復帰)。
 - **カレンダー**: 月グリッド。記録のある日に代表写真サムネイル、タップで `DayDetailView`。
 - **場所紐付け**(`PinDetailView` の場所ピッカー / `PinFormView` の nearbyGroupingTray): 近接Place(80m)+近接POI(30m, `MapPlaceLookupService` は広域検索→距離で厳密絞り)+**店名検索**(距離無関係)。飲食Placeには **食べログ検索リンク**(`PlaceView`)。
 - **AI**: iOS27 Foundation Models 前提(`FoundationModelsLabeler`/`LabelSuggesting`)。顔は検出のみ(`FaceDetection`)で本人識別はしない方針。
