@@ -24,7 +24,6 @@ struct ListBooksHomeView: View {
     @State private var config = ListBooksHeroConfig()
     @State private var presentedSheet: ListBooksSheet?
     @State private var creationMessage: String?
-    @Namespace private var heroNamespace
 
     var body: some View {
         ZStack {
@@ -75,10 +74,9 @@ struct ListBooksHomeView: View {
             migrateDownloadedListsToUserLists()
         }
         .overlay {
-            if config.selectedItem != nil || config.showDetailView {
+            if config.selectedItem != nil {
                 ListBooksDetailOverlay(
-                    config: $config,
-                    namespace: heroNamespace
+                    config: $config
                 )
             }
         }
@@ -181,8 +179,7 @@ struct ListBooksHomeView: View {
                         ListBooksShelfCard(
                             item: item,
                             allItems: items,
-                            config: $config,
-                            namespace: heroNamespace
+                            config: $config
                         )
                     }
                 }
@@ -414,39 +411,34 @@ private struct ListBooksShelfCard: View {
     let item: ListBooksItem
     let allItems: [ListBooksItem]
     @Binding var config: ListBooksHeroConfig
-    let namespace: Namespace.ID
 
     @State private var coverSize: CGSize = .zero
     @State private var frameRect: CGRect = .zero
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            shelfCover
-                .onGeometryChange(for: CGSize.self) {
-                    $0.size
-                } action: { newValue in
-                    coverSize = newValue
-                }
-
-        }
-        .contentShape(.rect)
-        .onTapGesture {
-            config.scrollPosition = .init(idType: String.self)
-            config.sourceFrame = frameRect
-            config.sourceCoverSize = coverSize
-            config.detailItems = allItems
-            config.selectedItem = item
-            config.activeID = item.id
-            config.scrollPosition.scrollTo(id: item.id)
-
-            withAnimation(.easeInOut(duration: 0.26)) {
-                config.showDetailView = true
+        Button {
+            open()
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                shelfCover
+                    .onGeometryChange(for: CGSize.self) {
+                        $0.size
+                    } action: { newValue in
+                        coverSize = newValue
+                        config.sourceCoverSizesByID[item.id] = newValue
+                    }
             }
         }
+        .buttonStyle(ListBooksShelfPressStyle())
+        .contentShape(.rect)
         .onGeometryChange(for: CGRect.self) {
             $0.frame(in: .global)
         } action: { newValue in
             frameRect = newValue
+            config.sourceFramesByID[item.id] = newValue
+            if config.selectedItem?.id == item.id {
+                config.sourceFrame = newValue
+            }
         }
         .onChange(of: config.scrollPosition.viewID(type: String.self)) { _, newValue in
             guard newValue == item.id else { return }
@@ -457,16 +449,55 @@ private struct ListBooksShelfCard: View {
 
     @ViewBuilder
     private var shelfCover: some View {
-        ListBooksCoverView(item: item, isLarge: false)
-            .opacity(config.showDetailView && config.selectedItem?.id == item.id ? 0 : 1)
-            .matchedGeometryEffect(id: "cover-\(item.id)", in: namespace)
-            .frame(width: 166, height: 226)
+        ListBooksCoverView(item: item)
+            .opacity(isInOpeningShelf ? 0 : 1)
+            .animation(.none, value: config.showDetailView)
+            .frame(width: ListBooksHeroMetrics.shelfCoverSize.width, height: ListBooksHeroMetrics.shelfCoverSize.height)
+            .shadow(color: .black.opacity(0.16), radius: 14, x: 0, y: 9)
+    }
+
+    private var isInOpeningShelf: Bool {
+        guard config.selectedItem != nil else { return false }
+        return config.detailItems.contains { $0.id == item.id }
+    }
+
+    private func open() {
+        guard config.selectedItem == nil else { return }
+
+        config.scrollPosition = .init(idType: String.self)
+        config.sourceFrame = frameRect
+        config.sourceCoverSize = coverSize
+        config.sourceFramesByID[item.id] = frameRect
+        config.sourceCoverSizesByID[item.id] = coverSize
+        config.detailItems = allItems
+        config.selectedItem = item
+        config.activeID = item.id
+        config.openProgress = 0
+        config.showDetailView = false
+        config.scrollPosition.scrollTo(id: item.id)
+
+        withAnimation(.spring(duration: 0.30, bounce: 0.22)) {
+            config.openProgress = 1
+            config.showDetailView = true
+        }
+    }
+}
+
+private struct ListBooksShelfPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(
+                configuration.isPressed
+                ? .easeOut(duration: 0.06)
+                : .spring(response: 0.15, dampingFraction: 0.58, blendDuration: 0.02),
+                value: configuration.isPressed
+            )
     }
 }
 
 private struct ListBooksDetailOverlay: View {
     @Binding var config: ListBooksHeroConfig
-    let namespace: Namespace.ID
     @State private var isAnyCardScrolled = false
     @State private var activePullDistance: CGFloat = 0
 
@@ -475,10 +506,10 @@ private struct ListBooksDetailOverlay: View {
             let safeArea = geometry.safeAreaInsets
             let parentPadding: CGFloat = 15
             let overlayItems = config.detailItems.isEmpty ? config.selectedItem.map { [$0] } ?? [] : config.detailItems
-            let sourceWidth = max(config.sourceCoverSize.width, 1)
-            let scaleX = sourceWidth / max(geometry.size.width - parentPadding * 2, 1)
+            let progress = config.openProgress
+            let activeIndex = overlayItems.firstIndex { $0.id == (config.activeID ?? config.selectedItem?.id) } ?? 0
             let pullProgress = min(activePullDistance / 280, 1)
-            let dimOpacity = config.showDetailView ? max(0.34, 0.74 - (pullProgress * 0.34)) : 0
+            let dimOpacity = progress * max(0.04, 0.52 - (pullProgress * 0.52))
 
             Rectangle()
                 .fill(.gray.opacity(dimOpacity))
@@ -486,12 +517,15 @@ private struct ListBooksDetailOverlay: View {
 
             ScrollView(.horizontal) {
                 HStack(spacing: 4) {
-                    ForEach(overlayItems) { item in
+                    ForEach(Array(overlayItems.enumerated()), id: \.element.id) { index, item in
                         ListBooksDetailCard(
                             item: item,
                             parentHorizontalPadding: parentPadding,
                             size: geometry.size,
-                            namespace: namespace,
+                            sourceFrame: config.sourceFramesByID[item.id] ?? (item.id == config.selectedItem?.id ? config.sourceFrame : .zero),
+                            sourceCoverSize: config.sourceCoverSizesByID[item.id] ?? config.sourceCoverSize,
+                            safeAreaTop: safeArea.top,
+                            relativePageIndex: index - activeIndex,
                             config: $config,
                             isScrolled: { isAnyCardScrolled = $0 },
                             pullChanged: { pullDistance in
@@ -507,21 +541,12 @@ private struct ListBooksDetailOverlay: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollClipDisabled()
+            .scrollClipDisabled(progress >= 0.92)
             .safeAreaPadding(.horizontal, parentPadding)
             .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition($config.scrollPosition)
-            .scrollDisabled(isAnyCardScrolled)
+            .scrollDisabled(isAnyCardScrolled || progress < 0.98)
             .scrollIndicators(.hidden)
-            .offset(
-                x: config.showDetailView ? 0 : -parentPadding,
-                y: config.showDetailView ? 0 : -parentPadding
-            )
-            .scaleEffect(config.showDetailView ? 1 : scaleX, anchor: .topLeading)
-            .offset(
-                x: config.showDetailView ? 0 : config.sourceFrame.minX,
-                y: config.showDetailView ? 0 : (config.sourceFrame.minY - safeArea.top)
-            )
         }
         .onChange(of: config.scrollPosition.viewID(type: String.self)) { _, newValue in
             config.activeID = newValue
@@ -538,10 +563,11 @@ private struct ListBooksDetailOverlay: View {
     }
 
     private func close() {
-        activePullDistance = 0
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.84, blendDuration: 0.04), completionCriteria: .removed) {
+        withAnimation(.spring(duration: 0.30, bounce: 0.22), completionCriteria: .removed) {
+            config.openProgress = 0
             config.showDetailView = false
         } completion: {
+            activePullDistance = 0
             config.reset()
         }
     }
@@ -551,7 +577,10 @@ private struct ListBooksDetailCard: View {
     let item: ListBooksItem
     let parentHorizontalPadding: CGFloat
     let size: CGSize
-    let namespace: Namespace.ID
+    let sourceFrame: CGRect
+    let sourceCoverSize: CGSize
+    let safeAreaTop: CGFloat
+    let relativePageIndex: Int
     @Binding var config: ListBooksHeroConfig
     let isScrolled: (Bool) -> Void
     let pullChanged: (CGFloat) -> Void
@@ -566,58 +595,70 @@ private struct ListBooksDetailCard: View {
     @State private var scrollPosition = ScrollPosition()
     @State private var isPageScrolled = false
     @State private var isClosingFromPull = false
+    @State private var closingPullOffset: CGFloat = 0
+    @State private var isDragGestureActive = false
+    @State private var isPullGestureActive = false
+    @State private var pullGestureStartedAtTop = false
+    @State private var livePullOffset: CGFloat = 0
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 0) {
-                topCard
+        let progress = config.openProgress
+        let motionProgress = ListBooksHeroMetrics.travelProgress(progress)
+        let revealProgress = ListBooksHeroMetrics.cardRevealProgress(progress)
+        let transform = cardTransform(progress: motionProgress)
+        let cardPullOffset = isClosingFromPull ? closingPullOffset * progress : livePullOffset
+        let scrollPullCompensation = (isPullGestureActive || isClosingFromPull) ? -pullDownOffset : 0
 
-                detailPage
-                    .padding(.horizontal, 22)
-                    .padding(.top, 26)
-                    .padding(.bottom, 80)
-                    .frame(maxWidth: size.width - (parentHorizontalPadding * 2))
-                    .background(Color(.systemBackground))
-            }
-            .padding(.horizontal, -parentHorizontalPadding * scrollProperties.listBooksTopInsetProgress)
+        ScrollView(.vertical) {
+            cardScene(revealProgress: revealProgress)
+                .offset(y: scrollPullCompensation)
+                .padding(.horizontal, -parentHorizontalPadding * scrollProperties.listBooksTopInsetProgress)
         }
         .scrollPosition($scrollPosition)
+        .scrollDisabled(isClosingFromPull || isPullGestureActive)
         .scrollClipDisabled()
+        .scaleEffect(x: transform.scaleX, y: transform.scaleY, anchor: .topLeading)
+        .offset(x: transform.offset.width, y: transform.offset.height + cardPullOffset)
+        .opacity(transform.hasSourceFrame || progress > 0.55 ? 1 : 0)
+        .simultaneousGesture(pullToCloseGesture)
         .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, newValue in
             scrollProperties = newValue
             let offsetY = newValue.listBooksOffsetY
             let rawPullDistance = max(-offsetY, 0)
             isPageScrolled = offsetY > 0
-            pullChanged(rawPullDistance)
-
-            if shouldCloseByPull(rawPullDistance: rawPullDistance) {
-                isClosingFromPull = true
-                onClose()
+            if !isPullGestureActive {
+                pullChanged(rawPullDistance)
             }
         }
         .scrollIndicators(.hidden)
-        .scrollTargetBehavior(ListBooksDetailScrollEnd(topInset: scrollProperties.contentInsets.top))
+        .scrollTargetBehavior(ListBooksDetailScrollEnd())
         .onChange(of: isPageScrolled) { _, newValue in
             isScrolled(newValue)
         }
         .onChange(of: config.showDetailView) { _, newValue in
             if newValue {
                 isClosingFromPull = false
+                closingPullOffset = 0
+                livePullOffset = 0
+                isDragGestureActive = false
+                isPullGestureActive = false
+                pullGestureStartedAtTop = false
             } else {
                 pullChanged(0)
             }
         }
-        .background {
-            detailTopShape
-                .fill(ListBooksPalette.color(for: item).gradient)
-                .overlay {
-                    detailTopShape
-                        .fill(.black.opacity(0.12))
+    }
+
+    private func cardScene(revealProgress: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            cardShell
+                .opacity(ListBooksHeroMetrics.cardShellOpacity(config.openProgress))
+                .mask(alignment: .topLeading) {
+                    cardRevealMask(revealProgress)
                 }
-                .ignoresSafeArea(.all, edges: .bottom)
-                .padding(.horizontal, -parentHorizontalPadding * scrollProperties.listBooksTopInsetProgress)
-                .scaleEffect(y: config.showDetailView ? 1.4 : 1, anchor: .top)
-                .opacity(config.showDetailView ? 1 : 0)
+
+            coverLayer
+                .zIndex(10)
         }
     }
 
@@ -625,18 +666,118 @@ private struct ListBooksDetailCard: View {
         guard !isClosingFromPull else { return false }
         guard config.showDetailView else { return false }
         guard config.activeID == item.id || config.selectedItem?.id == item.id else { return false }
-        return rawPullDistance > 240
+        return rawPullDistance > 120
     }
 
-    private var topCard: some View {
-        VStack(spacing: 14) {
-            fixedHeader
-                .opacity(config.showDetailView ? 1 : 0)
+    private func closeFromPull(rawPullDistance: CGFloat) {
+        isClosingFromPull = true
+        closingPullOffset = rawPullDistance
+        onClose()
+    }
 
-            detailCover
+    private var pullToCloseGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                if !isDragGestureActive {
+                    isDragGestureActive = true
+                    pullGestureStartedAtTop = canStartPullGesture
+                }
+
+                let distance = max(value.translation.height, 0)
+                guard pullGestureStartedAtTop else { return }
+                guard distance > 0 else {
+                    isPullGestureActive = false
+                    livePullOffset = 0
+                    pullChanged(0)
+                    return
+                }
+                isPullGestureActive = true
+                livePullOffset = distance
+                pullChanged(distance)
+            }
+            .onEnded { value in
+                let distance = pullGestureStartedAtTop ? max(value.translation.height, 0) : 0
+                isDragGestureActive = false
+                isPullGestureActive = false
+                pullGestureStartedAtTop = false
+
+                if shouldCloseByPull(rawPullDistance: distance) {
+                    livePullOffset = 0
+                    closeFromPull(rawPullDistance: distance)
+                } else {
+                    withAnimation(.spring(duration: 0.22, bounce: 0.18)) {
+                        livePullOffset = 0
+                        pullChanged(0)
+                    }
+                }
+            }
+    }
+
+    private var canStartPullGesture: Bool {
+        guard !isClosingFromPull else { return false }
+        guard config.showDetailView else { return false }
+        guard config.activeID == item.id || config.selectedItem?.id == item.id else { return false }
+        return scrollProperties.listBooksOffsetY <= 1
+    }
+
+    private func cardTransform(progress: CGFloat) -> (scaleX: CGFloat, scaleY: CGFloat, offset: CGSize, hasSourceFrame: Bool) {
+        let coverSize = ListBooksHeroMetrics.detailCoverSize(for: size)
+        let cardWidth = size.width - (parentHorizontalPadding * 2)
+        let pageStride = cardWidth + 4
+        let cardViewportOriginX = parentHorizontalPadding + (CGFloat(relativePageIndex) * pageStride)
+        let coverCenterInCard = CGPoint(
+            x: cardWidth / 2,
+            y: ListBooksHeroMetrics.detailCoverCenterY(for: size)
+        )
+        let hasSourceFrame = !sourceFrame.isEmpty
+        let fallbackFrame = CGRect(
+            x: cardViewportOriginX + coverCenterInCard.x - (coverSize.width / 2),
+            y: coverCenterInCard.y - (coverSize.height / 2),
+            width: coverSize.width,
+            height: coverSize.height
+        )
+        let sourceFrame = hasSourceFrame ? sourceFrame : fallbackFrame
+        let sourceCoverSize = hasSourceFrame ? sourceCoverSize : coverSize
+        let sourceCenter = CGPoint(
+            x: sourceFrame.midX,
+            y: sourceFrame.midY - safeAreaTop
+        )
+        let sourceScaleX = sourceCoverSize.width / max(coverSize.width, 1)
+        let sourceScaleY = sourceCoverSize.height / max(coverSize.height, 1)
+        let scaleX = ListBooksHeroMetrics.lerp(sourceScaleX, 1, progress)
+        let scaleY = ListBooksHeroMetrics.lerp(sourceScaleY, 1, progress)
+        let startOffset = CGSize(
+            width: sourceCenter.x - cardViewportOriginX - (coverCenterInCard.x * sourceScaleX),
+            height: sourceCenter.y - (coverCenterInCard.y * sourceScaleY)
+        )
+        let offset = CGSize(
+            width: startOffset.width * (1 - progress),
+            height: startOffset.height * (1 - progress)
+        )
+
+        return (scaleX, scaleY, offset, hasSourceFrame)
+    }
+
+    private var cardShell: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            topCardShell
+
+            detailPage
+                .padding(.horizontal, 22)
+                .padding(.top, 26)
+                .padding(.bottom, 80)
+                .frame(maxWidth: .infinity)
+                .background(Color(.systemBackground))
+        }
+    }
+
+    private var topCardShell: some View {
+        VStack(spacing: 14) {
+            cardControls
+
+            detailCoverPlaceholder
 
             infoPanel
-                .opacity(config.showDetailView ? 1 : 0)
         }
         .foregroundStyle(.white)
         .padding(15)
@@ -650,9 +791,80 @@ private struct ListBooksDetailCard: View {
                     detailTopShape
                         .fill(.black.opacity(0.12))
                 }
-                .opacity(config.showDetailView ? 1 : 0)
         }
         .clipShape(detailTopShape)
+    }
+
+    private var coverLayer: some View {
+        VStack(spacing: 14) {
+            Color.clear
+                .frame(height: ListBooksHeroMetrics.fixedHeaderHeight)
+
+            detailCover
+
+            Spacer(minLength: 0)
+        }
+        .padding(15)
+        .frame(maxWidth: size.width - (parentHorizontalPadding * 2))
+        .frame(maxWidth: .infinity)
+        .frame(height: size.height * 0.88, alignment: .top)
+    }
+
+    private var cardControls: some View {
+        HStack(spacing: 10) {
+            Button {
+                onClose()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .accessibilityLabel("閉じる")
+
+            Spacer()
+
+            HStack(spacing: 18) {
+                Button {} label: {
+                    Image(systemName: "checkmark.circle.fill")
+                }
+                .accessibilityLabel("完了")
+
+                Button {} label: {
+                    Image(systemName: "ellipsis.circle.fill")
+                }
+                .accessibilityLabel("その他")
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.az(34, .semibold))
+        .foregroundStyle(.white, .white.tertiary)
+        .frame(height: ListBooksHeroMetrics.fixedHeaderHeight)
+        .offset(y: controlsOffsetY)
+        .allowsHitTesting(config.openProgress > 0.96)
+    }
+
+    private var pullDownOffset: CGFloat {
+        max(-scrollProperties.listBooksOffsetY, 0)
+    }
+
+    private var controlsOffsetY: CGFloat {
+        max(scrollProperties.listBooksOffsetY - parentHorizontalPadding, 0)
+    }
+
+    private func cardRevealMask(_ progress: CGFloat) -> some View {
+        let coverSize = ListBooksHeroMetrics.detailCoverSize(for: size)
+        let cardWidth = size.width - (parentHorizontalPadding * 2)
+        let coverCenterY = ListBooksHeroMetrics.detailCoverCenterY(for: size)
+        let fullHeight = max(size.height * 3, 2_400)
+        let revealWidth = ListBooksHeroMetrics.lerp(coverSize.width, cardWidth, progress)
+        let revealHeight = ListBooksHeroMetrics.lerp(coverSize.height, fullHeight, progress)
+        let revealCenterY = ListBooksHeroMetrics.lerp(coverCenterY, fullHeight / 2, progress)
+        let cornerRadius = ListBooksHeroMetrics.lerp(4, 28, progress)
+
+        return RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .frame(width: revealWidth, height: revealHeight)
+            .offset(
+                x: (cardWidth - revealWidth) / 2,
+                y: revealCenterY - (revealHeight / 2)
+            )
     }
 
     private var detailTopShape: UnevenRoundedRectangle {
@@ -664,10 +876,21 @@ private struct ListBooksDetailCard: View {
 
     @ViewBuilder
     private var detailCover: some View {
-        ListBooksCoverView(item: item, isLarge: true)
-            .matchedGeometryEffect(id: "cover-\(item.id)", in: namespace)
-            .frame(width: min(size.width * 0.52, 230), height: min(size.height * 0.42, 318))
+        let coverSize = ListBooksHeroMetrics.detailCoverSize(for: size)
+
+        ListBooksCoverView(item: item)
+            .frame(width: coverSize.width, height: coverSize.height)
+            .opacity(1)
             .shadow(color: .black.opacity(0.22), radius: 24, x: 0, y: 18)
+            .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private var detailCoverPlaceholder: some View {
+        let coverSize = ListBooksHeroMetrics.detailCoverSize(for: size)
+
+        Color.clear
+            .frame(width: coverSize.width, height: coverSize.height)
             .padding(.top, 4)
     }
 
@@ -755,117 +978,79 @@ private struct ListBooksDetailCard: View {
             }
         }
     }
-
-    private var fixedHeader: some View {
-        HStack(spacing: 10) {
-            Button {
-                onClose()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-            }
-
-            Spacer()
-
-            HStack(spacing: 18) {
-                Button {} label: {
-                    Image(systemName: "checkmark.circle.fill")
-                }
-
-                Button {} label: {
-                    Image(systemName: "ellipsis.circle.fill")
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .font(.az(34, .semibold))
-        .foregroundStyle(.white, .white.tertiary)
-        .background {
-            GeometryReader { geometry in
-                ListBooksTransparentBlurView()
-                    .frame(height: scrollProperties.contentInsets.top + 52)
-                    .blur(radius: 10, opaque: false)
-                    .frame(height: geometry.size.height, alignment: .bottom)
-            }
-            .opacity(scrollProperties.listBooksTopInsetProgress)
-        }
-        .padding(.horizontal, -parentHorizontalPadding * scrollProperties.listBooksTopInsetProgress)
-        .offset(y: scrollProperties.listBooksOffsetY < parentHorizontalPadding ? 0 : scrollProperties.listBooksOffsetY - parentHorizontalPadding)
-        .zIndex(1000)
-    }
 }
 
 private struct ListBooksCoverView: View {
     let item: ListBooksItem
-    let isLarge: Bool
-
-    private var mediaSide: CGFloat {
-        isLarge ? 158 : 116
-    }
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: isLarge ? 3 : 3, style: .continuous)
-                .fill(Color.white)
+        GeometryReader { geometry in
+            let scale = max(geometry.size.width / 166, 0.01)
+            let mediaSide = 116 * scale
 
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title)
-                        .font(.az(isLarge ? 23 : 17, .bold))
-                        .foregroundStyle(.black)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.66)
+            ZStack {
+                RoundedRectangle(cornerRadius: 3 * scale, style: .continuous)
+                    .fill(Color.white)
 
-                    Text(item.author)
-                        .font(.az(isLarge ? 13 : 10, .bold))
-                        .foregroundStyle(.black.opacity(0.74))
-                        .lineLimit(1)
-                }
-                .padding(.top, isLarge ? 22 : 16)
-                .padding(.horizontal, isLarge ? 22 : 14)
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 6 * scale) {
+                        Text(item.title)
+                            .font(.az(17 * scale, .bold))
+                            .foregroundStyle(.black)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.66)
 
-                Spacer(minLength: 12)
-
-                ZStack {
-                    if let fileName = item.coverPhotoFileName,
-                       let data = MediaStore.load(fileName),
-                       let image = UIImage(data: data) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: mediaSide, height: mediaSide)
-                            .clipped()
-                    } else {
-                        Rectangle()
-                            .fill(ListBooksPalette.color(for: item).opacity(0.84))
-                            .frame(width: mediaSide, height: mediaSide)
-
-                        Text(item.emoji)
-                            .font(.az(isLarge ? 44 : 32, .bold))
+                        Text(item.author)
+                            .font(.az(10 * scale, .bold))
+                            .foregroundStyle(.black.opacity(0.74))
+                            .lineLimit(1)
                     }
-                }
-                .frame(width: mediaSide, height: mediaSide)
-                .clipShape(.rect(cornerRadius: 1))
-                .frame(maxWidth: .infinity)
+                    .padding(.top, 16 * scale)
+                    .padding(.horizontal, 14 * scale)
 
-                Spacer(minLength: 10)
+                    Spacer(minLength: 12 * scale)
 
-                VStack(spacing: 2) {
-                    Text("TOCHIKAN LIST")
-                        .font(.az(isLarge ? 10 : 8, .semibold))
-                        .tracking(1.1)
-                    Text(item.primaryText)
-                        .font(.az(isLarge ? 12 : 9, .bold))
+                    ZStack {
+                        if let fileName = item.coverPhotoFileName,
+                           let data = MediaStore.load(fileName),
+                           let image = UIImage(data: data) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: mediaSide, height: mediaSide)
+                                .clipped()
+                        } else {
+                            Rectangle()
+                                .fill(ListBooksPalette.color(for: item).opacity(0.84))
+                                .frame(width: mediaSide, height: mediaSide)
+
+                            Text(item.emoji)
+                                .font(.az(32 * scale, .bold))
+                        }
+                    }
+                    .frame(width: mediaSide, height: mediaSide)
+                    .clipShape(.rect(cornerRadius: 1 * scale))
+                    .frame(maxWidth: .infinity)
+
+                    Spacer(minLength: 10 * scale)
+
+                    VStack(spacing: 2 * scale) {
+                        Text("TOCHIKAN LIST")
+                            .font(.az(8 * scale, .semibold))
+                            .tracking(1.1 * scale)
+                        Text(item.primaryText)
+                            .font(.az(9 * scale, .bold))
+                    }
+                    .foregroundStyle(.black.opacity(0.48))
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 13 * scale)
                 }
-                .foregroundStyle(.black.opacity(0.48))
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, isLarge ? 18 : 13)
             }
-
-        }
-        .clipShape(.rect(cornerRadius: 4))
-        .overlay {
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(.black.opacity(0.06), lineWidth: 1)
+            .clipShape(.rect(cornerRadius: 4 * scale))
+            .overlay {
+                RoundedRectangle(cornerRadius: 4 * scale)
+                    .stroke(.black.opacity(0.06), lineWidth: max(scale, 1))
+            }
         }
     }
 }
@@ -1038,10 +1223,8 @@ private struct ListBooksCreateUserListSheet: View {
 }
 
 private struct ListBooksDetailScrollEnd: ScrollTargetBehavior {
-    var topInset: CGFloat
-
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        if target.rect.minY < topInset {
+        if target.rect.minY < 0 {
             target.rect.origin = .zero
         }
     }
@@ -1084,20 +1267,82 @@ private final class ListBooksCustomBlurView: UIVisualEffectView {
 private struct ListBooksHeroConfig {
     var scrollPosition: ScrollPosition = .init(idType: String.self)
     var showDetailView = false
+    var openProgress: CGFloat = 0
     var selectedItem: ListBooksItem?
     var detailItems: [ListBooksItem] = []
     var sourceFrame: CGRect = .zero
-    var sourceCoverSize: CGSize = .init(width: 166, height: 226)
+    var sourceCoverSize: CGSize = ListBooksHeroMetrics.shelfCoverSize
+    var sourceFramesByID: [String: CGRect] = [:]
+    var sourceCoverSizesByID: [String: CGSize] = [:]
     var activeID: String?
 
     mutating func reset() {
         scrollPosition = .init(idType: String.self)
         showDetailView = false
+        openProgress = 0
         selectedItem = nil
         detailItems = []
         sourceFrame = .zero
-        sourceCoverSize = .init(width: 166, height: 226)
+        sourceCoverSize = ListBooksHeroMetrics.shelfCoverSize
         activeID = nil
+    }
+}
+
+private enum ListBooksHeroMetrics {
+    static let fixedHeaderHeight: CGFloat = 52
+    static let shelfCoverSize = CGSize(width: 166, height: 226)
+
+    static func detailCoverSize(for size: CGSize) -> CGSize {
+        let aspect = shelfCoverSize.height / shelfCoverSize.width
+        let maxWidth = min(size.width * 0.52, 230)
+        let maxHeight = min(size.height * 0.42, 318)
+        let width = min(maxWidth, maxHeight / aspect)
+        return CGSize(width: width, height: width * aspect)
+    }
+
+    static func detailCoverCenterY(for size: CGSize) -> CGFloat {
+        let coverSize = detailCoverSize(for: size)
+        return 15 + fixedHeaderHeight + 14 + 4 + (coverSize.height / 2)
+    }
+
+    static func cardShellOpacity(_ progress: CGFloat) -> CGFloat {
+        normalized(progress, start: 0, end: 0.12)
+    }
+
+    static func cardRevealProgress(_ progress: CGFloat) -> CGFloat {
+        normalized(progress, start: 0.04, end: 0.94)
+    }
+
+    static func travelProgress(_ progress: CGFloat) -> CGFloat {
+        clamp(progress)
+    }
+
+    static func overshootScale(_ progress: CGFloat, amount: CGFloat) -> CGFloat {
+        let pulse = normalized(progress, start: 0.58, end: 1)
+        return 1 + (sin(pulse * CGFloat.pi) * amount)
+    }
+
+    static func lerp(_ from: CGFloat, _ to: CGFloat, _ progress: CGFloat) -> CGFloat {
+        from + ((to - from) * clamp(progress))
+    }
+
+    private static func normalized(_ value: CGFloat, start: CGFloat, end: CGFloat) -> CGFloat {
+        guard end > start else { return value >= end ? 1 : 0 }
+        return smooth((value - start) / (end - start))
+    }
+
+    private static func smooth(_ value: CGFloat) -> CGFloat {
+        let value = clamp(value)
+        return value * value * (3 - (2 * value))
+    }
+
+    private static func easeOutCubic(_ value: CGFloat) -> CGFloat {
+        let shifted = 1 - clamp(value)
+        return 1 - (shifted * shifted * shifted)
+    }
+
+    private static func clamp(_ value: CGFloat) -> CGFloat {
+        min(max(value, 0), 1)
     }
 }
 
@@ -1156,9 +1401,9 @@ private enum ListBooksPalette {
         case .userList:
             return base
         case .library:
-            return base.opacity(0.86)
+            return base
         case .explore:
-            return base.opacity(0.78)
+            return base
         }
     }
 }
