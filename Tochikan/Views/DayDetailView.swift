@@ -95,19 +95,19 @@ struct DayDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .listRowInsets(EdgeInsets())
             }
-            Label("\(pins.count) 件の記録 ・ \(visitedPlaces.count) か所",
+            Label("\(pins.count) 件のチェックイン ・ \(visitedPlaces.count) 店",
                   systemImage: "mappin.and.ellipse")
                 .font(.az(13)).foregroundStyle(.secondary)
         }
     }
 
-    // MARK: - 巡った場所
+    // MARK: - 訪問した店
 
     @ViewBuilder
     private var placesSection: some View {
         let places = visitedPlaces
         if !places.isEmpty {
-            Section("巡った場所") {
+            Section("訪問した店") {
                 ForEach(places) { place in
                     NavigationLink {
                         PlaceView(placeId: place.id)
@@ -115,7 +115,7 @@ struct DayDetailView: View {
                         HStack(spacing: 12) {
                             iconCircle(photoId: placeCoverId(place), fallback: place.category ?? .other, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(place.name.isEmpty ? "(名称未設定の場所)" : place.name)
+                                Text(place.name.isEmpty ? "(名称未設定の店)" : place.name)
                                     .font(.az(15, .bold))
                                 if let area = place.location.subLocality {
                                     Text(area).font(.az(12)).foregroundStyle(.secondary)
@@ -271,7 +271,7 @@ struct DayDetailView: View {
                 .frame(width: size, height: size).clipShape(Circle())
         } else if let fallback {
             Image(systemName: fallback.symbolName).foregroundStyle(.white)
-                .font(.system(size: size * 0.45))
+                .font(.az(size * 0.45))
                 .frame(width: size, height: size).background(fallback.tint, in: Circle())
         } else {
             Color.gray.opacity(0.2).frame(width: size, height: size).clipShape(Circle())

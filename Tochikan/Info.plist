@@ -4,6 +4,23 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>maplist</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>maplist list</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.yutashirotani.tochikan.list</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -20,7 +37,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.tochikan.app</string>
+			<string>com.yutashirotani.tochikan</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>tochikan</string>
@@ -31,18 +48,32 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>場所の写真を記録するために使います。</string>
+	<string>場所の写真チェックインのために使います。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>街歩き中に気づいた場所を現在地に記録するために使います。</string>
+	<string>チェックインする店へ現在地を添えるために使います。</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>場所の環境音(蝉の音や街の喧騒など)を記録するために使います。</string>
+	<string>動画チェックインの音声を記録するために使います。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>記録した写真をカメラロールに保存するために使います。</string>
+	<string>チェックインした写真をカメラロールに保存するために使います。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>場所に写真を添付するために使います。</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.com.yutashirotani.tochikan</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>maplist</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -52,5 +83,29 @@
 	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>maplist list</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.yutashirotani.tochikan.list</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>tochikanlist</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.tochikan.list+json</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

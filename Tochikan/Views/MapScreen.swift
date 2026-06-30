@@ -1,6 +1,8 @@
 import SwiftUI
 import SwiftData
 import MapKit
+import Foundation
+import UniformTypeIdentifiers
 
 /// メイン画面。画面いっぱいの地図。
 ///   - Place(まとめた場所)単位で表示。未所属ピンは個別表示。
@@ -15,6 +17,15 @@ struct MapScreen: View {
     private var places: [Place]
     @Query(filter: #Predicate<UserCollection> { $0.deletedAt == nil })
     private var userCollections: [UserCollection]
+    @Query(filter: #Predicate<ListRun> { $0.deletedAt == nil },
+           sort: \ListRun.mapAddedAt, order: .forward)
+    private var listRuns: [ListRun]
+    @Query(filter: #Predicate<SavedPublishedList> { $0.deletedAt == nil },
+           sort: \SavedPublishedList.updatedAt, order: .reverse)
+    private var savedLists: [SavedPublishedList]
+    @Query(filter: #Predicate<PublishedList> { $0.deletedAt == nil },
+           sort: \PublishedList.updatedAt, order: .reverse)
+    private var publishedLists: [PublishedList]
 
     @Environment(WalkSession.self) private var walk
     @Environment(LocationManager.self) private var locationManager
@@ -36,6 +47,7 @@ struct MapScreen: View {
     @AppStorage("poiCustomCSV") private var poiCustomCSV = "MKPOICategoryPublicTransport,MKPOICategoryPark"
     @AppStorage("mapTraffic") private var mapTraffic = false
     @AppStorage("mapMuted") private var mapMuted = true
+    @AppStorage("mapShowExecutionSpots") private var mapShowExecutionSpots = true
     @State private var exportURL: URL?
     @State private var showShare = false
     @State private var showImporter = false
@@ -85,6 +97,7 @@ struct MapScreen: View {
                 UserAnnotation()
                 
                 if !isSearchActive {
+                    executionSpotAnnotations
                     placeAnnotations
                     loosePinAnnotations
                 }
@@ -109,6 +122,10 @@ struct MapScreen: View {
         .onChange(of: locationManager.currentLocation) { _, newValue in
             centerOnUserIfNeeded(newValue)
         }
+        .onAppear { reconcileSavedListsForMap() }
+        .onChange(of: savedLists.count) { _, _ in
+            reconcileSavedListsForMap()
+        }
         .task(id: pins.count) { await loadCovers() }
         .onChange(of: pins.count) { _, count in
             if walk.isActive { walk.setCount(count - walkBaseline) }
@@ -122,7 +139,7 @@ struct MapScreen: View {
         .sheet(isPresented: $showShare) {
             if let exportURL { ActivityView(items: [exportURL]) }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.tochikanList, .json]) { result in
             handleImport(result)
         }
         .alert(portMessage ?? "", isPresented: Binding(get: { portMessage != nil }, set: { if !$0 { portMessage = nil } })) {
@@ -131,6 +148,22 @@ struct MapScreen: View {
     }
 
     // MARK: - マップコンテンツ
+
+    @MapContentBuilder
+    private var executionSpotAnnotations: some MapContent {
+        ForEach(executionSpotGroups) { group in
+            Annotation(group.name, coordinate: group.coordinate) {
+                ExecutionSpotMarker(emoji: group.emoji,
+                                    colorHex: group.colorHex,
+                                    badge: group.listCount,
+                                    cameraDistance: cameraDistance)
+                    .padding(12)
+                    .contentShape(Rectangle())
+                    .onTapGesture { activeSheet = .executionList(runId: group.primaryRunId) }
+            }
+            .annotationTitles(.hidden)
+        }
+    }
 
     @MapContentBuilder
     private var placeAnnotations: some MapContent {
@@ -168,7 +201,7 @@ struct MapScreen: View {
         ForEach(searchResults, id: \.id) { candidate in
             Annotation(candidate.name, coordinate: candidate.coordinate) {
                 Image(systemName: "mappin.circle.fill")
-                    .font(.system(size: 30))
+                    .font(.az(30))
                     .foregroundStyle(.red)
                     .background(Circle().fill(.white).padding(4))
                     .onTapGesture {
@@ -250,6 +283,7 @@ struct MapScreen: View {
         switch sheet {
         case .pinDetail(let pinId): NavigationStack { PinDetailView(pinId: pinId) }
         case .place(let placeId):   NavigationStack { PlaceView(placeId: placeId) }
+        case .executionList(let runId): NavigationStack { PublishedListRunView(runId: runId) }
         }
     }
 
@@ -269,14 +303,75 @@ struct MapScreen: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            let n = try DataPortability.import(from: url, context: context)
-            portMessage = "\(n)件のピンを読み込みました"
+            let summary = try DataPortability.import(from: url, context: context)
+            portMessage = summary.message
         } catch {
             portMessage = "読み込みに失敗しました"
         }
     }
 
     // MARK: - ロジック
+
+    private var executionSpotGroups: [ExecutionSpotGroup] {
+        guard mapShowExecutionSpots else { return [] }
+
+        var groups: [ExecutionSpotAccumulator] = []
+        let activeRuns = listRuns.filter(\.isVisibleOnMap)
+
+        for run in activeRuns {
+            guard let list = run.list else { continue }
+            for spot in list.activeSpots where !run.isCheckedIn(spot) {
+                guard PublishedSpotIdentity.matchingVisitPin(for: spot, pins: pins) == nil else { continue }
+                let item = ExecutionSpotItem(run: run, list: list, spot: spot)
+                if let index = groups.firstIndex(where: { PublishedSpotIdentity.matches($0.primary.spot, spot) }) {
+                    groups[index].items.append(item)
+                } else {
+                    groups.append(ExecutionSpotAccumulator(primary: item, items: [item]))
+                }
+            }
+        }
+
+        return groups.map { group in
+            let first = group.items.min {
+                if $0.run.mapAddedAt == $1.run.mapAddedAt {
+                    return $0.list.title.localizedStandardCompare($1.list.title) == .orderedAscending
+                }
+                return $0.run.mapAddedAt < $1.run.mapAddedAt
+            } ?? group.primary
+            let listCount = Set(group.items.map { $0.list.id }).count
+            return ExecutionSpotGroup(
+                id: PublishedSpotIdentity.key(for: group.primary.spot),
+                name: group.primary.spot.name,
+                coordinate: group.primary.spot.location.coordinate,
+                emoji: first.list.emoji,
+                colorHex: first.list.colorHex,
+                listCount: listCount,
+                primaryRunId: first.run.id,
+                mapAddedAt: first.run.mapAddedAt
+            )
+        }
+        .sorted {
+            if $0.mapAddedAt == $1.mapAddedAt {
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            return $0.mapAddedAt < $1.mapAddedAt
+        }
+    }
+
+    private func reconcileSavedListsForMap() {
+        for saved in savedLists {
+            guard let listId = saved.listId,
+                  let list = publishedLists.first(where: { $0.id == listId }),
+                  list.membership(savedLists: savedLists, runs: listRuns).run == nil else { continue }
+            PublishedListMembershipStore.ensureAdded(
+                list: list,
+                savedLists: savedLists,
+                runs: listRuns,
+                pins: pins,
+                context: context
+            )
+        }
+    }
 
     private var activePlaces: [Place] {
         // SwiftDataの逆引きリレーション（place.collections）が不安定なため、
@@ -356,6 +451,93 @@ struct MapScreen: View {
     }
 }
 
+private struct ExecutionSpotItem {
+    let run: ListRun
+    let list: PublishedList
+    let spot: PublishedSpot
+}
+
+private struct ExecutionSpotAccumulator {
+    let primary: ExecutionSpotItem
+    var items: [ExecutionSpotItem]
+}
+
+private struct ExecutionSpotGroup: Identifiable {
+    let id: String
+    let name: String
+    let coordinate: CLLocationCoordinate2D
+    let emoji: String
+    let colorHex: String
+    let listCount: Int
+    let primaryRunId: UUID
+    let mapAddedAt: Date
+}
+
+/// マイリスト由来の未訪問スポット。写真付きの訪問ピンとは区別して、リストの絵文字で表示する。
+private struct ExecutionSpotMarker: View {
+    let emoji: String
+    let colorHex: String
+    var badge: Int
+    var cameraDistance: Double
+
+    private var scale: Double {
+        if cameraDistance < 2000 {
+            return 1.0
+        } else if cameraDistance > 15000 {
+            return 0.34
+        } else {
+            let ratio = (cameraDistance - 2000) / 13000
+            return 1.0 - (0.66 * ratio)
+        }
+    }
+
+    var body: some View {
+        let accent = Color(hex: colorHex)
+        let isDot = scale <= 0.42
+
+        VStack(spacing: 0) {
+            ZStack {
+                if isDot {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 24, height: 24)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                        .shadow(radius: 1)
+                } else {
+                    Text(emoji)
+                        .font(.az(29))
+                        .frame(width: 54, height: 54)
+                        .background(accent.opacity(0.18), in: Circle())
+                        .overlay(Circle().stroke(accent, lineWidth: 3))
+                        .overlay(Circle().stroke(.white, lineWidth: 1))
+                        .shadow(radius: 2)
+                        .overlay(alignment: .topTrailing) {
+                            if badge > 1 {
+                                Text("\(badge)")
+                                    .font(.az(11, .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(5)
+                                    .background(.red, in: Circle())
+                                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                                    .offset(x: 4, y: -4)
+                            }
+                        }
+                }
+            }
+            if !isDot {
+                PinPointer()
+                    .fill(accent)
+                    .frame(width: 18, height: 10)
+                    .shadow(radius: 1)
+            }
+        }
+        .scaleEffect(scale)
+        .offset(y: isDot ? 0 : -31 * scale)
+        .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.7), value: isDot)
+        .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.7), value: scale)
+    }
+}
+
 /// 地図上のマーカー:代表写真(無ければカテゴリ色)を丸く、その下にピン型の三角。
 private struct PinMarker: View {
     let image: UIImage?
@@ -403,7 +585,7 @@ private struct PinMarker: View {
                                     .background(borderColorHex.flatMap { Color(hex: $0) } ?? category.tint)
                             } else {
                                 Text(listIconName)
-                                    .font(.system(size: 32)) // 24から少し大きく
+                                    .font(.az(32)) // 24から少し大きく
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .background(borderColorHex.flatMap { Color(hex: $0) } ?? category.tint)
                             }

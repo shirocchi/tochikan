@@ -8,6 +8,25 @@ enum CameraSide { case back, front
     var toggled: CameraSide { self == .back ? .front : .back }
 }
 
+private final class PhotoCompletionStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completion: ((UIImage?) -> Void)?
+
+    func set(_ completion: @escaping (UIImage?) -> Void) {
+        lock.lock()
+        self.completion = completion
+        lock.unlock()
+    }
+
+    func take() -> ((UIImage?) -> Void)? {
+        lock.lock()
+        defer { lock.unlock() }
+        let value = completion
+        completion = nil
+        return value
+    }
+}
+
 /// カメラを1台ずつ扱うセッション。背面→前面に入力を差し替える。
 final class SequentialCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
@@ -15,7 +34,7 @@ final class SequentialCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @u
     private let output = AVCapturePhotoOutput()
     private var currentInput: AVCaptureDeviceInput?
     private let queue = DispatchQueue(label: "tochikan.cam")
-    private var completion: ((UIImage?) -> Void)?
+    private let completionStore = PhotoCompletionStore()
 
     static var isAvailable: Bool {
         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil &&
@@ -59,8 +78,8 @@ final class SequentialCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @u
     func stop()  { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
 
     func capture(completion: @escaping (UIImage?) -> Void) {
+        completionStore.set(completion)
         queue.async { [self] in
-            self.completion = completion
             output.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
         }
     }
@@ -69,8 +88,7 @@ final class SequentialCameraSession: NSObject, AVCapturePhotoCaptureDelegate, @u
                      didFinishProcessingPhoto photo: AVCapturePhoto,
                      error: Error?) {
         let image = photo.fileDataRepresentation().flatMap { UIImage(data: $0) }
-        let comp = completion
-        completion = nil
+        let comp = completionStore.take()
         DispatchQueue.main.async { comp?(image) }
     }
 }

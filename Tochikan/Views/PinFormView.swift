@@ -53,7 +53,7 @@ struct PinFormView: View {
 
     // ぴこり風カメラ(島が拡張してファインダーが開く)
     enum CaptureMode: String, CaseIterable, Identifiable {
-        case normal = "通常", bereal = "BeReal", video = "動画"
+        case normal = "通常", video = "動画"
         var id: String { rawValue }
     }
     @State private var finderOpen: Bool
@@ -121,7 +121,7 @@ struct PinFormView: View {
         var title: String {
             switch self {
             case .photo: "写真"
-            case .dual: "BeReal"
+            case .dual: "2枚"
             case .audio(_, _, let isRecording): isRecording ? "録音中" : "環境音"
             }
         }
@@ -174,7 +174,7 @@ struct PinFormView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let panelHeight = islandHeight(in: proxy.size, progress: finderProgress)
+            let panelHeight = islandHeight(in: proxy.size, safeTop: proxy.safeAreaInsets.top, progress: finderProgress)
 
             ZStack(alignment: .top) {
                 Color(.systemBackground)
@@ -191,7 +191,9 @@ struct PinFormView: View {
                     safeTop: proxy.safeAreaInsets.top,
                     progress: finderProgress
                 )
-                VStack { Spacer(); commentSlot }
+                if !finderOpen {
+                    VStack { Spacer(); commentSlot }
+                }
                 VStack(spacing: 10) {
                     Spacer()
                     if !finderOpen {
@@ -225,11 +227,11 @@ struct PinFormView: View {
             Task { await loadPickedPhotos(items) }
         }
         .onDisappear { camera.stop() }
-        // 物理ボタン: primary=撮影 / secondary=フィルム切替
+        // 物理ボタン: primary=撮影
         .onCameraCaptureEvent(
             isEnabled: true,
             primaryAction: { event in if event.phase == .ended { onShutter() } },
-            secondaryAction: { event in if event.phase == .ended { cycleFilmPreset() } }
+            secondaryAction: { _ in }
         )
         .statusBarHidden(finderProgress > 0.05)
         .withGlobalKeyboardToolbar()
@@ -316,9 +318,9 @@ struct PinFormView: View {
             let side = min(width, 128)
             return CGSize(width: side, height: side)
         case .dual:
-            return CGSize(width: width, height: width * 1.14)
+            return CGSize(width: width, height: width / VisitPhotoLayout.photoAspectRatio)
         case .photo:
-            return CGSize(width: width, height: width * 0.82)
+            return CGSize(width: width, height: width / VisitPhotoLayout.photoAspectRatio)
         }
     }
 
@@ -377,7 +379,7 @@ struct PinFormView: View {
                           frontIsDithered: frontIsDithered)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(alignment: .topTrailing) {
-                    Text("BeReal")
+                    Text("2枚")
                         .font(.az(11, .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 9)
@@ -489,16 +491,7 @@ struct PinFormView: View {
 
     @ViewBuilder
     private var commentSlot: some View {
-        if finderOpen {
-            VStack(spacing: 8) {
-                filmModeControl
-                filmSwipeSelector
-                filmGrainControl
-            }
-                .padding(.horizontal, 44)
-                .padding(.bottom, 118)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-        } else {
+        if !finderOpen {
             commentInput
         }
     }
@@ -689,9 +682,16 @@ struct PinFormView: View {
         start + (end - start) * min(max(progress, 0), 1)
     }
 
-    private func islandHeight(in size: CGSize, progress: CGFloat) -> CGFloat {
+    private var finderFrameInset: CGFloat { 14 }
+
+    private func islandHeight(in size: CGSize, safeTop: CGFloat, progress: CGFloat) -> CGFloat {
         let compact: CGFloat = 38
-        let expanded = min(max(size.height * 0.49, 350), 438)
+        let expandedEdgeInset = panelEdgeInset(safeTop: safeTop, progress: 1)
+        let expandedWidth = max(size.width - expandedEdgeInset * 2, 132)
+        let finderWidth = max(expandedWidth - finderFrameInset * 2, 1)
+        let islandPocketHeight = max(44, safeTop - 12)
+        let targetHeight = finderWidth / VisitPhotoLayout.photoAspectRatio + islandPocketHeight + finderFrameInset
+        let expanded = min(max(targetHeight, 350), max(size.height - 128, 350))
         return lerp(compact, expanded, eased(progress))
     }
 
@@ -716,11 +716,11 @@ struct PinFormView: View {
 
     private func cameraPanel(size: CGSize, safeTop: CGFloat, progress: CGFloat) -> some View {
         let smoothed = eased(progress)
-        let height = islandHeight(in: size, progress: progress)
+        let height = islandHeight(in: size, safeTop: safeTop, progress: progress)
         let topPadding = panelTopPadding(safeTop: safeTop, progress: progress)
         let width = islandWidth(in: size, safeTop: safeTop, progress: progress)
         let cornerRadius = islandCornerRadius(safeTop: safeTop, edgeInset: topPadding, progress: progress)
-        let cameraFrameInset: CGFloat = 14
+        let cameraFrameInset = finderFrameInset
         let cameraCornerRadius = cameraScreenCornerRadius(
             panelRadius: cornerRadius,
             frameInset: cameraFrameInset,
@@ -736,12 +736,16 @@ struct PinFormView: View {
 
             if !suppressFinderPreview, progress > 0.01 {
                 // 左右と下の黒フチ幅を揃え、内側角丸は外側角丸の中心に合わせる。
-                cameraViewfinder(cornerRadius: cameraCornerRadius)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: cameraCornerRadius, style: .continuous))
-                    .padding(.top, islandPocketHeight)
-                    .padding(.horizontal, cameraFrameInset)
-                    .padding(.bottom, cameraFrameInset)
+                VStack(spacing: 0) {
+                    cameraViewfinder(cornerRadius: cameraCornerRadius)
+                        .aspectRatio(VisitPhotoLayout.photoAspectRatio, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: cameraCornerRadius, style: .continuous))
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, islandPocketHeight)
+                .padding(.horizontal, cameraFrameInset)
+                .padding(.bottom, cameraFrameInset)
                     .opacity(viewfinderOpacity)
             }
         }
@@ -945,7 +949,6 @@ struct PinFormView: View {
         clearFlashAfterDelay()
         switch captureMode {
         case .normal: captureNormal()
-        case .bereal: captureBeReal()
         case .video: break
         }
     }
@@ -955,26 +958,14 @@ struct PinFormView: View {
 
     private func prepareFinderPreview() {
         guard cameraAuthorized else { return }
-        camera.onFilmPresetChange = { preset in
-            Task { @MainActor in
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                    filmMode = filmMode(for: preset)
-                    filmPreset = preset
-                }
-                if preset != .ascii { asciiFrame = "" }
-                ditherPreviewFrame = nil
-            }
-        }
-        camera.onAsciiFrameChange = { frame in
-            Task { @MainActor in
-                asciiFrame = frame
-            }
-        }
-        camera.onDitherPreviewFrameChange = { image in
-            Task { @MainActor in
-                ditherPreviewFrame = image
-            }
-        }
+        camera.allowsFilmControls = false
+        camera.onFilmPresetChange = nil
+        camera.onAsciiFrameChange = nil
+        camera.onDitherPreviewFrameChange = nil
+        filmMode = .film
+        filmPreset = .standard
+        asciiFrame = ""
+        ditherPreviewFrame = nil
         camera.setFilmGrainAmount(filmGrainAmount)
         camera.setFilmPreset(filmPreset)
         if !cameraConfigured {
@@ -1027,7 +1018,12 @@ struct PinFormView: View {
     }
 
     private var viewfinderCaptureAspectRatio: CGFloat {
-        min(max(viewfinderAspectRatio, 0.35), 2.5)
+        let bounds = camera.preview.bounds
+        let liveAspect = bounds.width / max(bounds.height, 1)
+        let aspect = liveAspect.isFinite && bounds.width > 1 && bounds.height > 1
+            ? liveAspect
+            : viewfinderAspectRatio
+        return min(max(aspect, 0.35), 2.5)
     }
 
     private func appendRenderedPhoto(_ image: UIImage, preset: FilmPreset, grainAmount: Double, viewfinderAspectRatio: CGFloat) {
@@ -1161,10 +1157,11 @@ struct PinFormView: View {
             if let data = try? await item.loadTransferable(type: Data.self),
                let image = UIImage(data: data) {
                 let (coord, date) = ImageMetadata.read(from: data)
-                let draft = DraftPhoto(image: image, originalData: data, exifCoordinate: coord, exifDate: date)
+                let normalizedImage = ImageProcessing.croppedToAspectFill(image, aspectRatio: VisitPhotoLayout.photoAspectRatio)
+                let draft = DraftPhoto(image: normalizedImage, originalData: data, exifCoordinate: coord, exifDate: date)
                 draftPhotos.append(draft)
                 if coverPhotoId == nil { coverPhotoId = draft.id }
-                checkFace(image)
+                checkFace(normalizedImage)
             }
         }
         pickerItems = []
@@ -1413,7 +1410,12 @@ struct PinFormView: View {
         for (index, draft) in draftPhotos.enumerated() {
             let result: (data: Data, size: CGSize)?
             if let original = draft.originalData {
-                result = ImageMetadata.jpeg(fromData: original, coordinate: draft.exifCoordinate ?? coord, date: draft.exifDate ?? createdDate)
+                result = ImageMetadata.jpeg(
+                    fromImage: draft.image,
+                    preservingMetadataFrom: original,
+                    coordinate: draft.exifCoordinate ?? coord,
+                    date: draft.exifDate ?? createdDate
+                )
             } else {
                 result = ImageMetadata.jpeg(fromImage: draft.image, coordinate: coord, date: createdDate)
             }

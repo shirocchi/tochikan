@@ -19,34 +19,36 @@ struct InstantCameraView: View {
 
     static var isAvailable: Bool { InstantCameraSession.isAvailable }
 
-    private let boxWidth: CGFloat = UIScreen.main.bounds.width * 0.72
-
     var body: some View {
-        ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+        GeometryReader { proxy in
+            let boxWidth = proxy.size.width * 0.72
 
-            VStack(spacing: 24) {
-                previewBox
-                Spacer()
-                formatPills
-                bottomControls
-                    .padding(.bottom, 24)
-            }
-            .padding(.top, 6)
+            ZStack {
+                Color(.systemBackground).ignoresSafeArea()
 
-            // 上部コーナー(島の左右):閉じる・シャッター音
-            VStack {
-                HStack {
-                    cornerButton("xmark") { dismiss() }
+                VStack(spacing: 24) {
+                    previewBox(width: boxWidth)
                     Spacer()
-                    cornerButton(soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill") { soundOn.toggle() }
+                    formatPills
+                    bottomControls
+                        .padding(.bottom, 24)
                 }
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
+                .padding(.top, 6)
 
-            if captureFlash { Color.white.ignoresSafeArea().transition(.opacity) }
+                // 上部コーナー(島の左右):閉じる・シャッター音
+                VStack {
+                    HStack {
+                        cornerButton("xmark") { dismiss() }
+                        Spacer()
+                        cornerButton(soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill") { soundOn.toggle() }
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+
+                if captureFlash { Color.white.ignoresSafeArea().transition(.opacity) }
+            }
         }
         .task {
             authorized = await requestPermission()
@@ -57,7 +59,7 @@ struct InstantCameraView: View {
 
     // MARK: - パーツ
 
-    private var previewBox: some View {
+    private func previewBox(width boxWidth: CGFloat) -> some View {
         Group {
             if authorized {
                 InstantPreview(layer: session.preview)

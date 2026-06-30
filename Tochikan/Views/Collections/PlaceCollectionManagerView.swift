@@ -13,20 +13,22 @@ struct PlaceCollectionManagerView: View {
     
     @State private var showingNewListAlert = false
     @State private var newListName = ""
-    @State private var newListIcon = "list.bullet.rectangle"
+    @State private var newListIcon = "📌"
     @State private var newListColor = Color.blue
+
+    private let commonEmojis = ["📌", "📍", "⭐", "❤️", "🍔", "☕", "🍺", "🍰", "🍜", "🍣", "🍎", "🎒", "📚", "💻", "🎬", "🎵", "⚽", "🚗", "✈️", "🏖", "🏕", "🗼", "🏰", "♨️", "🛍", "🎁", "🔥", "✨", "💡"]
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Text("『\(place.name)』をリストに追加します")
+                    Text("『\(place.name)』の保存先")
                         .font(.az(15, .bold))
                         .foregroundStyle(.primary)
                 }
                 
                 if collections.isEmpty {
-                    Text("まだリストがありません。\n(右上の＋ボタンから新しいリストを作成できます)")
+                    Text("まだリストがありません")
                         .font(.az(13))
                         .foregroundStyle(.secondary)
                 }
@@ -43,8 +45,7 @@ struct PlaceCollectionManagerView: View {
                         try? context.save()
                     } label: {
                         HStack {
-                            Image(systemName: collection.systemIconName)
-                                .foregroundStyle(Color(hex: collection.colorHex))
+                            collectionIcon(collection)
                             Text(collection.name).font(.az(15)).foregroundStyle(.primary)
                             Spacer()
                             if isContained {
@@ -54,7 +55,7 @@ struct PlaceCollectionManagerView: View {
                     }
                 }
             }
-            .navigationTitle("リストの管理")
+            .navigationTitle("リストに保存")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -63,6 +64,8 @@ struct PlaceCollectionManagerView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: {
                         newListName = ""
+                        newListIcon = "📌"
+                        newListColor = .blue
                         showingNewListAlert = true
                     }) {
                         Image(systemName: "plus")
@@ -80,6 +83,33 @@ struct PlaceCollectionManagerView: View {
                     Section(header: Text("リストの色")) {
                         ColorPicker("色を選択", selection: $newListColor)
                     }
+                    Section(header: Text("リストの絵文字")) {
+                        HStack {
+                            Text("絵文字")
+                            Spacer()
+                            TextField("絵文字", text: $newListIcon)
+                                .onChange(of: newListIcon) { _, newValue in
+                                    if newValue.count > 1 {
+                                        newListIcon = String(newValue.suffix(1))
+                                    }
+                                }
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 50)
+                                .font(.az(22))
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(commonEmojis, id: \.self) { emoji in
+                                    Text(emoji)
+                                        .font(.az(28))
+                                        .onTapGesture {
+                                            newListIcon = emoji
+                                        }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
                 }
                 .navigationTitle("新しいリスト")
                 .navigationBarTitleDisplayMode(.inline)
@@ -96,6 +126,9 @@ struct PlaceCollectionManagerView: View {
                                 if let hex = newListColor.toHex() {
                                     newCollection.colorHex = hex
                                 }
+                                newCollection.places = [place]
+                                place.deletedAt = nil
+                                place.updatedAt = Date()
                                 context.insert(newCollection)
                                 try? context.save()
                                 showingNewListAlert = false
@@ -105,7 +138,20 @@ struct PlaceCollectionManagerView: View {
                     }
                 }
             }
-            .presentationDetents([.height(300)])
+            .presentationDetents([.medium])
+        }
+    }
+
+    @ViewBuilder
+    private func collectionIcon(_ collection: UserCollection) -> some View {
+        if UIImage(systemName: collection.systemIconName) != nil {
+            Image(systemName: collection.systemIconName)
+                .foregroundStyle(Color(hex: collection.colorHex))
+                .frame(width: 24)
+        } else {
+            Text(collection.systemIconName)
+                .font(.az(20))
+                .frame(width: 24)
         }
     }
 }

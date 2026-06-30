@@ -25,7 +25,7 @@ struct MapSearchOverlay: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("地図から場所を検索", text: $searchQuery)
+                TextField("行きたい店を検索", text: $searchQuery)
                     .submitLabel(.search)
                     .onChange(of: searchQuery) { _, newValue in
                         if !newValue.isEmpty { isSearchActive = true }
@@ -75,7 +75,7 @@ struct MapSearchOverlay: View {
                                     Button {
                                         handleAddToCollection(candidate)
                                     } label: {
-                                        Text("リストに追加")
+                                        Text("保存")
                                             .font(.az(12, .bold))
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 6)
@@ -88,7 +88,7 @@ struct MapSearchOverlay: View {
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
-                                    // リストではなくここをタップした場合もリスト追加画面を開く
+                                    // 行全体を保存導線にする。
                                     handleAddToCollection(candidate)
                                 }
                                 Divider().padding(.leading)

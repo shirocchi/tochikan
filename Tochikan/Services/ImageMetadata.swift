@@ -42,9 +42,19 @@ enum ImageMetadata {
     /// UIImage(カメラ撮影など、元メタ無し)に位置/日時を注入して保存。
     static func jpeg(fromImage image: UIImage, coordinate: CLLocationCoordinate2D?, date: Date?,
                      maxDimension: CGFloat = 2048, quality: CGFloat = 0.8) -> (data: Data, size: CGSize)? {
-        guard let data = image.jpegData(compressionQuality: 1.0),
-              let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return encode(source: src, base: [:], coordinate: coordinate, date: date, maxDimension: maxDimension, quality: quality)
+        encode(image: image, base: [:], coordinate: coordinate, date: date, maxDimension: maxDimension, quality: quality)
+    }
+
+    /// 元写真のメタデータを使いながら、表示用に加工済みの UIImage を JPEG 化する。
+    static func jpeg(fromImage image: UIImage, preservingMetadataFrom data: Data?, coordinate: CLLocationCoordinate2D?, date: Date?,
+                     maxDimension: CGFloat = 2048, quality: CGFloat = 0.8) -> (data: Data, size: CGSize)? {
+        var base: [CFString: Any] = [:]
+        if let data,
+           let src = CGImageSourceCreateWithData(data as CFData, nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+            base = props
+        }
+        return encode(image: image, base: base, coordinate: coordinate, date: date, maxDimension: maxDimension, quality: quality)
     }
 
     // MARK: - 内部
@@ -82,6 +92,51 @@ enum ImageMetadata {
         CGImageDestinationAddImage(dest, cg, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return (out as Data, CGSize(width: cg.width, height: cg.height))
+    }
+
+    private static func encode(image: UIImage, base: [CFString: Any],
+                               coordinate: CLLocationCoordinate2D?, date: Date?,
+                               maxDimension: CGFloat, quality: CGFloat) -> (Data, CGSize)? {
+        let resized = ImageProcessing.downscaled(normalized(image), maxDimension: maxDimension)
+        guard let cg = resized.cgImage else { return nil }
+
+        var props = base
+        props[kCGImagePropertyPixelWidth] = nil
+        props[kCGImagePropertyPixelHeight] = nil
+        props[kCGImagePropertyOrientation] = 1
+
+        if let c = coordinate, props[kCGImagePropertyGPSDictionary] == nil {
+            props[kCGImagePropertyGPSDictionary] = [
+                kCGImagePropertyGPSLatitude: abs(c.latitude),
+                kCGImagePropertyGPSLatitudeRef: c.latitude >= 0 ? "N" : "S",
+                kCGImagePropertyGPSLongitude: abs(c.longitude),
+                kCGImagePropertyGPSLongitudeRef: c.longitude >= 0 ? "E" : "W"
+            ]
+        }
+        if let d = date {
+            var exif = (props[kCGImagePropertyExifDictionary] as? [CFString: Any]) ?? [:]
+            if exif[kCGImagePropertyExifDateTimeOriginal] == nil {
+                exif[kCGImagePropertyExifDateTimeOriginal] = exifFormatter.string(from: d)
+            }
+            props[kCGImagePropertyExifDictionary] = exif
+        }
+        props[kCGImageDestinationLossyCompressionQuality] = quality
+
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return (out as Data, CGSize(width: cg.width, height: cg.height))
+    }
+
+    private static func normalized(_ image: UIImage) -> UIImage {
+        if image.imageOrientation == .up, image.cgImage != nil { return image }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = image.scale
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
     }
 
     private static let exifFormatter: DateFormatter = {

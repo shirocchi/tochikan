@@ -49,7 +49,7 @@ xcrun devicectl device install app --device CE7BD391-CBA0-58A4-8C98-A2542C73A2C1
 - **AI**: iOS27 Foundation Models 前提(`FoundationModelsLabeler`/`LabelSuggesting`)。顔は検出のみ(`FaceDetection`)で本人識別はしない方針。
 
 ## UI規約
-- 共通フォント **851H-kktt**(`Font.az(...)`、`AppFont.register()` で登録。拡張側でも登録要)。
+- 共通フォントは iOS 標準のフォントカスケード。日本語は **ヒラギノ角ゴシック系**、英数字は **San Francisco** で描画する(`Font.az(...)`)。カスタムフォント同梱は基本しない。
 - iOS26純正タブはラベルにフォントを効かせられない → **タブはアイコンのみ**。
 - 破壊的操作はソフト削除。空Place等は導出時/クリーンアップで非表示。
 

@@ -95,7 +95,7 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
         case .color400: "REALA ACE"
         case .chrome: "CHROME"
         case .mono: "MONO"
-        case .ascii: "ASCII 851"
+        case .ascii: "ASCII"
         case .ditherMono: "1-BIT"
         case .ditherPostcard: "POSTCARD"
         case .ditherSepia: "SEPIA"
@@ -619,7 +619,7 @@ enum FilmPreset: Int, CaseIterable, Identifiable, Hashable {
         let cellWidth = display.size.width / CGFloat(columns)
         let cellHeight = display.size.height / CGFloat(rows)
         let fontSize = max(7, cellHeight * 0.92)
-        let font = UIFont(name: "851H-kktt", size: fontSize) ?? UIFont.monospacedSystemFont(ofSize: fontSize, weight: .bold)
+        let font = AppFont.uiFont(ofSize: fontSize, weight: .bold)
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
 

@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Tochikan</string>
+	<string>maplist</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -24,8 +24,8 @@
 		<string>com.apple.securecapture</string>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>ロックを開かずにその場で場所の写真を記録するために使います。</string>
+	<string>ロックを開かずにその場で写真チェックインするために使います。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>記録した写真に現在地を添えるために使います。</string>
+	<string>チェックインした写真に現在地を添えるために使います。</string>
 </dict>
 </plist>

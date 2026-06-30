@@ -40,6 +40,11 @@ struct ViewfinderAspectPreferenceKey: PreferenceKey {
     }
 }
 
+enum VisitPhotoLayout {
+    /// 添付イメージの切手/商品画像に近い、少し縦長の幅÷高さ。
+    static let photoAspectRatio: CGFloat = 0.86
+}
+
 // MARK: - ファインダー映像(プレビュー + フィルム/ディザ/ASCIIオーバーレイ)
 
 struct FilmViewfinder: View {
@@ -316,7 +321,7 @@ struct FilmCartridgeCard: View {
         case .color400: "ISO 400"
         case .chrome: "ISO 100"
         case .mono: "ISO 400"
-        case .ascii: "ISO 851"
+        case .ascii: "ISO TXT"
         case .ditherMono: "ISO 002"
         case .ditherPostcard: "ISO 064"
         case .ditherSepia: "ISO 064"
@@ -345,7 +350,7 @@ struct FilmCartridgeCard: View {
         case .color400: "RA-400"
         case .chrome: "CR-100"
         case .mono: "MN-400"
-        case .ascii: "TK-851"
+        case .ascii: "TK-TXT"
         case .ditherMono: "DT-1B"
         case .ditherPostcard: "DT-PC"
         case .ditherSepia: "DT-SP"

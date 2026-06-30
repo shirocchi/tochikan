@@ -8,6 +8,7 @@ import CoreLocation
 struct PlaceView: View {
     let placeId: UUID
 
+    @Environment(AppRouter.self) private var router
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(filter: #Predicate<Place> { $0.deletedAt == nil },
@@ -50,6 +51,8 @@ struct PlaceView: View {
                     CoverHeader(image: placeCoverImage(place), category: place.category ?? .other)
                     List {
                         headerSection(place)
+                        checkInSection(place)
+                        collectionMembershipSection(place)
                         duplicateMergeSection(place)
                         iconSection(place)
                         recordsSection(place)
@@ -134,8 +137,56 @@ struct PlaceView: View {
                         .font(.az(15))
                 }
             }
-            Text("\(activePins(place).count) 件の記録")
+            Text(statusText(for: place))
                 .font(.az(13)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func statusText(for place: Place) -> String {
+        let visits = activePins(place).count
+        return visits == 0 ? "未チェックイン" : "\(visits) 件のチェックイン"
+    }
+
+    private func checkInSection(_ place: Place) -> some View {
+        Section {
+            Button {
+                router.checkInPlaceId = place.id
+                router.captureRequested = true
+                dismiss()
+            } label: {
+                Label("この店にチェックイン", systemImage: "camera.fill")
+                    .font(.az(15, .bold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
+    @ViewBuilder
+    private func collectionMembershipSection(_ place: Place) -> some View {
+        let memberships = collections.filter { collection in
+            collection.deletedAt == nil && (collection.places ?? []).contains(where: { $0.id == place.id })
+        }
+
+        if !memberships.isEmpty {
+            Section("入っているリスト") {
+                ForEach(memberships) { collection in
+                    HStack(spacing: 10) {
+                        if UIImage(systemName: collection.systemIconName) != nil {
+                            Image(systemName: collection.systemIconName)
+                                .foregroundStyle(Color(hex: collection.colorHex))
+                                .frame(width: 24)
+                        } else {
+                            Text(collection.systemIconName)
+                                .font(.az(18))
+                                .frame(width: 24)
+                        }
+                        Text(collection.name)
+                            .font(.az(15, .bold))
+                        Spacer()
+                    }
+                }
+            }
         }
     }
 
@@ -347,8 +398,14 @@ struct PlaceView: View {
     // MARK: - 記録一覧
 
     private func recordsSection(_ place: Place) -> some View {
-        Section("記録") {
-            ForEach(activePins(place)) { pin in
+        Section("チェックイン履歴") {
+            let pins = activePins(place)
+            if pins.isEmpty {
+                Text("まだ訪問記録がありません。")
+                    .font(.az(14))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(pins) { pin in
                 NavigationLink {
                     PinDetailView(pinId: pin.id)
                 } label: {
@@ -377,7 +434,7 @@ struct PlaceView: View {
             pins[i].deletedAt = now
             pins[i].updatedAt = now
         }
-        if activePins(place).isEmpty {
+        if activePins(place).isEmpty && !isSavedInAnyList(place) {
             place.deletedAt = now
             place.updatedAt = now
         }
@@ -452,6 +509,12 @@ struct PlaceView: View {
         allPins
             .filter { $0.assignedPlaceId == place.id && $0.deletedAt == nil }
             .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private func isSavedInAnyList(_ place: Place) -> Bool {
+        collections.contains { collection in
+            (collection.places ?? []).contains { $0.id == place.id }
+        }
     }
 
     private func candidatePhotos(_ place: Place) -> [Photo] {

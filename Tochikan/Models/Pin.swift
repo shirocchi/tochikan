@@ -25,6 +25,7 @@ final class Pin {
 
     var location: PlaceLocation = PlaceLocation(latitude: 0, longitude: 0)
     var comment: String = ""
+    var companions: [String] = []
 
     var kind: PinKind = PinKind.memo
 
@@ -47,6 +48,13 @@ final class Pin {
     // 音声(環境音など)。inverse は AudioClip.pin。
     @Relationship(deleteRule: .cascade, inverse: \AudioClip.pin)
     var audioClips: [AudioClip]? = []
+
+    // 短い動画。inverse は VideoClip.pin。
+    @Relationship(deleteRule: .cascade, inverse: \VideoClip.pin)
+    var videoClips: [VideoClip]? = []
+
+    @Relationship(deleteRule: .nullify, inverse: \SpotCheckIn.pin)
+    var spotCheckIns: [SpotCheckIn]? = []
 
     // 代表写真(1ピン内の複数写真からカバーに選んだ Photo.id)。nil なら先頭を使う。
     var coverPhotoId: UUID?

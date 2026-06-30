@@ -1,0 +1,1606 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>maplist mock</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #151515;
+      --muted: #69706f;
+      --paper: #fbfaf6;
+      --panel: #ffffff;
+      --line: #dedbd2;
+      --green: #1f7a5a;
+      --leaf: #b8d7ba;
+      --blue: #2f80ed;
+      --red: #d14d72;
+      --yellow: #f2b84b;
+      --brown: #8e5a2a;
+      --shadow: 0 18px 48px rgba(18, 21, 21, .18);
+      --radius: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        linear-gradient(135deg, rgba(31, 122, 90, .14), transparent 34%),
+        linear-gradient(315deg, rgba(47, 128, 237, .14), transparent 38%),
+        #eef1ed;
+      color: var(--ink);
+      font-family: ui-rounded, "Hiragino Sans", "Yu Gothic", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: 0;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    button {
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .stage {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+
+    .device {
+      position: relative;
+      width: min(100%, 430px);
+      height: min(920px, calc(100vh - 40px));
+      min-height: 740px;
+      overflow: hidden;
+      border: 10px solid #202323;
+      border-radius: 34px;
+      background: var(--paper);
+      box-shadow: var(--shadow);
+    }
+
+    .status-bar {
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      background: rgba(251, 250, 246, .92);
+      font-size: 12px;
+      font-weight: 700;
+      position: relative;
+      z-index: 15;
+    }
+
+    .status-icons {
+      display: inline-flex;
+      gap: 7px;
+      align-items: center;
+    }
+
+    .battery {
+      width: 22px;
+      height: 10px;
+      border: 1.5px solid var(--ink);
+      border-radius: 3px;
+      position: relative;
+    }
+
+    .battery::before {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 2px;
+      width: 14px;
+      height: 4px;
+      border-radius: 1px;
+      background: var(--ink);
+    }
+
+    .battery::after {
+      content: "";
+      position: absolute;
+      right: -4px;
+      top: 2px;
+      width: 2px;
+      height: 4px;
+      border-radius: 1px;
+      background: var(--ink);
+    }
+
+    .app {
+      height: calc(100% - 30px);
+      position: relative;
+      overflow: hidden;
+      background: var(--paper);
+    }
+
+    .panel {
+      display: none;
+      height: calc(100% - 76px);
+      padding-bottom: 8px;
+      overflow: hidden;
+    }
+
+    .panel.active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      flex: 0 0 auto;
+      min-height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px 10px;
+      background: rgba(251, 250, 246, .94);
+      border-bottom: 1px solid rgba(222, 219, 210, .72);
+      backdrop-filter: blur(16px);
+      position: relative;
+      z-index: 5;
+    }
+
+    .eyebrow {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    h1 {
+      font-size: 26px;
+      line-height: 1.05;
+    }
+
+    h2 {
+      font-size: 17px;
+      line-height: 1.25;
+    }
+
+    h3 {
+      font-size: 15px;
+      line-height: 1.35;
+    }
+
+    p {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .icon-button {
+      width: 40px;
+      height: 40px;
+      display: inline-grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      background: var(--panel);
+      font-size: 18px;
+      box-shadow: 0 4px 12px rgba(18, 21, 21, .08);
+    }
+
+    .icon-button.small {
+      width: 32px;
+      height: 32px;
+      font-size: 15px;
+    }
+
+    .scroll {
+      flex: 1;
+      overflow: auto;
+      padding: 16px;
+      scrollbar-width: none;
+    }
+
+    .scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .section {
+      margin-bottom: 22px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      gap: 12px;
+    }
+
+    .section-head span {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: 0 5px 18px rgba(18, 21, 21, .08);
+    }
+
+    .map-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: #dfe9de;
+    }
+
+    .map-canvas {
+      position: absolute;
+      inset: -36px -30px 0;
+      background:
+        linear-gradient(28deg, transparent 0 42%, rgba(255, 255, 255, .8) 42% 47%, transparent 47%),
+        linear-gradient(112deg, transparent 0 36%, rgba(255, 255, 255, .82) 36% 41%, transparent 41%),
+        linear-gradient(6deg, transparent 0 58%, rgba(255, 255, 255, .64) 58% 63%, transparent 63%),
+        repeating-linear-gradient(0deg, transparent 0 54px, rgba(89, 125, 115, .08) 54px 56px),
+        repeating-linear-gradient(90deg, transparent 0 64px, rgba(89, 125, 115, .08) 64px 66px),
+        linear-gradient(145deg, #dbe8d4, #cfdedc 45%, #ece0cb);
+    }
+
+    .river {
+      position: absolute;
+      left: -34px;
+      top: 330px;
+      width: 520px;
+      height: 80px;
+      transform: rotate(-11deg);
+      background: linear-gradient(180deg, rgba(116, 180, 207, .9), rgba(86, 153, 183, .66));
+      border: 6px solid rgba(255, 255, 255, .56);
+    }
+
+    .park {
+      position: absolute;
+      width: 132px;
+      height: 112px;
+      left: 36px;
+      top: 135px;
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, .18), transparent),
+        #a5cf96;
+      border: 1px solid rgba(80, 120, 83, .22);
+      border-radius: 8px;
+    }
+
+    .station {
+      position: absolute;
+      right: 52px;
+      top: 115px;
+      width: 116px;
+      height: 56px;
+      display: grid;
+      place-items: center;
+      border: 2px solid rgba(38, 44, 45, .2);
+      background: rgba(255, 255, 255, .68);
+      color: rgba(30, 40, 42, .75);
+      font-size: 12px;
+      font-weight: 800;
+      transform: rotate(2deg);
+    }
+
+    .map-search {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      top: 14px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 12px;
+      border: 1px solid rgba(222, 219, 210, .88);
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, .92);
+      box-shadow: 0 8px 28px rgba(18, 21, 21, .14);
+      backdrop-filter: blur(18px);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .pin {
+      position: absolute;
+      width: 46px;
+      height: 46px;
+      border: 0;
+      border-radius: 50% 50% 50% 10px;
+      transform: rotate(-45deg);
+      display: grid;
+      place-items: center;
+      background: var(--panel);
+      box-shadow: 0 10px 18px rgba(20, 22, 24, .22);
+      z-index: 3;
+    }
+
+    .pin span {
+      transform: rotate(45deg);
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #f7f2e6;
+      font-size: 17px;
+    }
+
+    .pin.visited {
+      background: #202323;
+    }
+
+    .pin.want {
+      background: var(--yellow);
+    }
+
+    .pin.active {
+      outline: 4px solid rgba(31, 122, 90, .24);
+    }
+
+    .pin-badge {
+      position: absolute;
+      right: -4px;
+      top: -6px;
+      width: 19px;
+      height: 19px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      border: 2px solid var(--panel);
+      background: var(--red);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 900;
+      transform: rotate(45deg);
+    }
+
+    .map-controls {
+      position: absolute;
+      right: 14px;
+      bottom: 222px;
+      z-index: 4;
+      display: grid;
+      gap: 8px;
+    }
+
+    .map-sheet {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 14px;
+      z-index: 4;
+      padding: 12px;
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, .95);
+      border: 1px solid rgba(222, 219, 210, .92);
+      box-shadow: 0 14px 36px rgba(18, 21, 21, .18);
+      backdrop-filter: blur(18px);
+    }
+
+    .handle {
+      width: 38px;
+      height: 4px;
+      margin: 0 auto 10px;
+      border-radius: 4px;
+      background: #c8c4b9;
+    }
+
+    .place-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 48px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      min-height: 56px;
+      padding: 8px 0;
+      border: 0;
+      border-top: 1px solid rgba(222, 219, 210, .7);
+      background: transparent;
+      text-align: left;
+    }
+
+    .place-row:first-of-type {
+      border-top: 0;
+    }
+
+    .thumb {
+      width: 48px;
+      height: 48px;
+      border-radius: var(--radius);
+      border: 1px solid rgba(18, 21, 21, .08);
+      overflow: hidden;
+      background: #d8d6c8;
+      position: relative;
+      flex: 0 0 auto;
+    }
+
+    .thumb::before,
+    .thumb::after,
+    .photo::before,
+    .photo::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+
+    .thumb.curry,
+    .photo.curry {
+      background:
+        radial-gradient(circle at 67% 56%, #f4d77b 0 12%, transparent 13%),
+        radial-gradient(circle at 48% 56%, #c55335 0 16%, transparent 17%),
+        radial-gradient(circle at 34% 44%, #fff4c9 0 12%, transparent 13%),
+        linear-gradient(135deg, #3a2b24, #b15b33 52%, #f1c25f);
+    }
+
+    .thumb.cafe,
+    .photo.cafe {
+      background:
+        radial-gradient(circle at 53% 47%, #efe4d1 0 20%, transparent 21%),
+        radial-gradient(circle at 53% 48%, #6d442b 0 13%, transparent 14%),
+        linear-gradient(145deg, #24475e, #77a6a5 54%, #e1c36a);
+    }
+
+    .thumb.bistro,
+    .photo.bistro {
+      background:
+        radial-gradient(circle at 40% 46%, #fff4dc 0 13%, transparent 14%),
+        radial-gradient(circle at 60% 48%, #ba3e55 0 18%, transparent 19%),
+        linear-gradient(145deg, #1e2e35, #775067 52%, #f3b34f);
+    }
+
+    .thumb.sweet,
+    .photo.sweet {
+      background:
+        radial-gradient(circle at 38% 45%, #fee6eb 0 17%, transparent 18%),
+        radial-gradient(circle at 60% 52%, #f6c766 0 19%, transparent 20%),
+        linear-gradient(145deg, #7454a0, #e87a83 52%, #ffd36b);
+    }
+
+    .place-main {
+      min-width: 0;
+    }
+
+    .place-title {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 14px;
+      font-weight: 850;
+    }
+
+    .place-sub {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 24px;
+      padding: 3px 7px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #f7f5ef;
+      color: #444b49;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .pill.green {
+      border-color: rgba(31, 122, 90, .28);
+      background: rgba(31, 122, 90, .1);
+      color: #176145;
+    }
+
+    .pill.blue {
+      border-color: rgba(47, 128, 237, .25);
+      background: rgba(47, 128, 237, .1);
+      color: #1e62ba;
+    }
+
+    .pill.red {
+      border-color: rgba(209, 77, 114, .25);
+      background: rgba(209, 77, 114, .1);
+      color: #a93258;
+    }
+
+    .list-card {
+      display: grid;
+      grid-template-columns: 58px 1fr;
+      gap: 12px;
+      align-items: stretch;
+      padding: 12px;
+      margin-bottom: 10px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      text-align: left;
+      width: 100%;
+      box-shadow: 0 5px 16px rgba(18, 21, 21, .08);
+    }
+
+    .list-icon {
+      width: 58px;
+      min-height: 72px;
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius);
+      color: #fff;
+      font-size: 26px;
+      box-shadow: inset 0 -26px 42px rgba(0, 0, 0, .22);
+    }
+
+    .list-body {
+      min-width: 0;
+    }
+
+    .list-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 9px;
+    }
+
+    .progress {
+      height: 8px;
+      border-radius: 6px;
+      background: #e7e3d8;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+
+    .progress span {
+      display: block;
+      height: 100%;
+      background: linear-gradient(90deg, var(--green), var(--blue));
+    }
+
+    .quick-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .action {
+      min-height: 46px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid transparent;
+      border-radius: var(--radius);
+      background: #202323;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 850;
+    }
+
+    .action.secondary {
+      background: var(--panel);
+      border-color: var(--line);
+      color: var(--ink);
+    }
+
+    .searchbar {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .stat {
+      padding: 10px 8px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      text-align: center;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 20px;
+      line-height: 1;
+    }
+
+    .stat span {
+      display: block;
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .segment {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: #eeeae0;
+      margin-bottom: 14px;
+    }
+
+    .segment button {
+      min-height: 34px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 850;
+    }
+
+    .segment button.active {
+      background: var(--panel);
+      color: var(--ink);
+      box-shadow: 0 2px 8px rgba(18, 21, 21, .08);
+    }
+
+    .timeline {
+      position: relative;
+      padding-left: 18px;
+    }
+
+    .history-view {
+      display: none;
+    }
+
+    .history-view.active {
+      display: block;
+    }
+
+    .timeline::before {
+      content: "";
+      position: absolute;
+      left: 5px;
+      top: 8px;
+      bottom: 14px;
+      width: 2px;
+      background: #d6d1c5;
+    }
+
+    .visit-card {
+      position: relative;
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      gap: 11px;
+      margin-bottom: 12px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: 0 5px 16px rgba(18, 21, 21, .08);
+    }
+
+    .visit-card::before {
+      content: "";
+      position: absolute;
+      left: -18px;
+      top: 20px;
+      width: 11px;
+      height: 11px;
+      border: 2px solid var(--panel);
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 1px rgba(31, 122, 90, .35);
+    }
+
+    .photo {
+      width: 72px;
+      height: 92px;
+      border-radius: var(--radius);
+      position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(18, 21, 21, .08);
+    }
+
+    .visit-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .calendar {
+      display: none;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .calendar.active {
+      display: grid;
+    }
+
+    .cal-cell {
+      aspect-ratio: 1;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: 5px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 850;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .cal-cell.muted {
+      color: #b5afa3;
+      background: #f2eee5;
+    }
+
+    .cal-cell.has::after {
+      content: "";
+      position: absolute;
+      left: 5px;
+      right: 5px;
+      bottom: 5px;
+      height: 18px;
+      border-radius: 5px;
+      background: linear-gradient(120deg, #b15b33, #2f80ed);
+    }
+
+    .settings-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .setting-row {
+      display: grid;
+      grid-template-columns: 34px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      padding: 11px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+    }
+
+    .avatar {
+      width: 62px;
+      height: 62px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--green), var(--blue));
+      color: #fff;
+      font-size: 29px;
+      box-shadow: inset 0 -18px 24px rgba(0, 0, 0, .16);
+    }
+
+    .profile-head {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      margin-bottom: 16px;
+    }
+
+    .tabbar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 76px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      align-items: center;
+      gap: 2px;
+      padding: 6px 12px 10px;
+      border-top: 1px solid rgba(222, 219, 210, .92);
+      background: rgba(251, 250, 246, .94);
+      backdrop-filter: blur(18px);
+      z-index: 14;
+    }
+
+    .tab {
+      min-width: 0;
+      height: 52px;
+      display: grid;
+      place-items: center;
+      gap: 2px;
+      border: 0;
+      border-radius: var(--radius);
+      background: transparent;
+      color: #76746d;
+      font-size: 19px;
+    }
+
+    .tab small {
+      font-size: 10px;
+      font-weight: 850;
+      line-height: 1;
+    }
+
+    .tab.active {
+      color: var(--green);
+      background: rgba(31, 122, 90, .09);
+    }
+
+    .capture-tab {
+      width: 58px;
+      height: 58px;
+      justify-self: center;
+      align-self: start;
+      margin-top: -18px;
+      display: grid;
+      place-items: center;
+      border: 4px solid var(--paper);
+      border-radius: 50%;
+      background: #202323;
+      color: #fff;
+      font-size: 23px;
+      box-shadow: 0 12px 28px rgba(18, 21, 21, .25);
+    }
+
+    .drawer,
+    .capture-modal {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: rgba(20, 23, 23, .3);
+      display: none;
+      align-items: end;
+    }
+
+    .drawer.active,
+    .capture-modal.active {
+      display: flex;
+    }
+
+    .drawer-card {
+      width: 100%;
+      max-height: 82%;
+      overflow: auto;
+      padding: 12px 16px 22px;
+      border-radius: 14px 14px 0 0;
+      background: var(--paper);
+      box-shadow: 0 -18px 48px rgba(18, 21, 21, .22);
+    }
+
+    .drawer-hero {
+      height: 164px;
+      border-radius: var(--radius);
+      position: relative;
+      overflow: hidden;
+      margin: 8px 0 13px;
+    }
+
+    .drawer-hero .photo {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      border-radius: 0;
+    }
+
+    .drawer-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+      margin: 14px 0;
+    }
+
+    .capture-modal {
+      align-items: stretch;
+      background: #101314;
+    }
+
+    .capture-screen {
+      width: 100%;
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      color: #fff;
+    }
+
+    .capture-top {
+      min-height: 68px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 16px;
+    }
+
+    .capture-top button {
+      border-color: rgba(255, 255, 255, .18);
+      background: rgba(255, 255, 255, .08);
+      color: #fff;
+    }
+
+    .finder {
+      flex: 1;
+      position: relative;
+      margin: 0 14px;
+      border-radius: 10px;
+      overflow: hidden;
+      background:
+        linear-gradient(180deg, rgba(0, 0, 0, .12), transparent 28%, rgba(0, 0, 0, .34)),
+        radial-gradient(circle at 28% 25%, rgba(255, 255, 255, .2), transparent 18%),
+        linear-gradient(135deg, #1c2c34, #bf7d40 50%, #2b2b30);
+      border: 1px solid rgba(255, 255, 255, .16);
+    }
+
+    .finder::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 38% 48%, #f6dda3 0 7%, transparent 8%),
+        radial-gradient(circle at 51% 53%, #a53c2e 0 12%, transparent 13%),
+        radial-gradient(circle at 63% 42%, #f9eac7 0 8%, transparent 9%);
+      filter: saturate(1.1);
+    }
+
+    .finder::after {
+      content: "FILM 400";
+      position: absolute;
+      left: 14px;
+      top: 14px;
+      padding: 4px 7px;
+      border: 1px solid rgba(255, 255, 255, .28);
+      border-radius: 5px;
+      background: rgba(0, 0, 0, .25);
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: .04em;
+    }
+
+    .candidate-sheet {
+      display: none;
+      margin: 12px 14px 14px;
+      padding: 12px;
+      border-radius: var(--radius);
+      background: #f8f5ed;
+      color: var(--ink);
+    }
+
+    .candidate-sheet.active {
+      display: block;
+    }
+
+    .shutter-row {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 102px;
+      gap: 28px;
+    }
+
+    .shutter {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: 5px solid rgba(255, 255, 255, .95);
+      background: #fff;
+      box-shadow: inset 0 0 0 5px #101314;
+    }
+
+    .capture-tool {
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255, 255, 255, .18);
+      border-radius: 50%;
+      background: rgba(255, 255, 255, .08);
+      color: #fff;
+      font-size: 18px;
+    }
+
+    .toast {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      bottom: 88px;
+      z-index: 60;
+      display: none;
+      padding: 12px 14px;
+      border-radius: var(--radius);
+      background: rgba(18, 21, 21, .9);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 850;
+      text-align: center;
+      box-shadow: 0 12px 28px rgba(18, 21, 21, .28);
+    }
+
+    .toast.active {
+      display: block;
+    }
+
+    @media (max-height: 760px) {
+      .device {
+        min-height: 640px;
+      }
+
+      .topbar {
+        min-height: 64px;
+        padding-top: 10px;
+      }
+
+      .map-controls {
+        bottom: 188px;
+      }
+
+      .map-sheet {
+        max-height: 176px;
+        overflow: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <div class="device" role="application" aria-label="maplist mock">
+      <div class="status-bar">
+        <span>9:41</span>
+        <span class="status-icons">5G <span class="battery" aria-hidden="true"></span></span>
+      </div>
+
+      <div class="app">
+        <section class="panel active" data-panel="map">
+          <div class="topbar">
+            <div>
+              <span class="eyebrow">maplist</span>
+              <h1>神保町</h1>
+            </div>
+            <button class="icon-button" title="検索" aria-label="検索">⌕</button>
+          </div>
+
+          <div class="map-wrap">
+            <div class="map-canvas">
+              <div class="river" aria-hidden="true"></div>
+              <div class="park" aria-hidden="true"></div>
+              <div class="station" aria-hidden="true">神保町駅</div>
+              <div class="map-search">⌕ 行きたい店、リスト、地名</div>
+
+              <button class="pin visited active" style="left: 47%; top: 45%;" data-place="curry" title="カレー店候補">
+                <span>🍛</span>
+              </button>
+              <button class="pin want" style="left: 26%; top: 28%;" data-place="book" title="古本街">
+                <span>📚</span>
+              </button>
+              <button class="pin want" style="left: 67%; top: 33%;" data-place="cafe" title="路地の喫茶休憩">
+                <span>☕</span>
+                <b class="pin-badge">2</b>
+              </button>
+              <button class="pin want" style="left: 60%; top: 59%;" data-place="bistro" title="小さなビストロ候補">
+                <span>🍷</span>
+              </button>
+            </div>
+
+            <div class="map-controls" aria-label="地図操作">
+              <button class="icon-button small" title="現在地" aria-label="現在地">◎</button>
+              <button class="icon-button small" title="表示設定" aria-label="表示設定">☷</button>
+              <button class="icon-button small" title="地図種別" aria-label="地図種別">◇</button>
+            </div>
+
+            <aside class="map-sheet" aria-label="近くの候補">
+              <div class="handle" aria-hidden="true"></div>
+              <div class="section-head">
+                <h2>近くの保存済み</h2>
+                <span>実行リスト 2件</span>
+              </div>
+              <button class="place-row" data-place="curry">
+                <span class="thumb curry"></span>
+                <span class="place-main">
+                  <span class="place-title">カレー店候補</span>
+                  <span class="place-sub">53m · 神保町、古本とカレーの半日</span>
+                </span>
+                <span class="pill green">訪問済</span>
+              </button>
+              <button class="place-row" data-place="cafe">
+                <span class="thumb cafe"></span>
+                <span class="place-main">
+                  <span class="place-title">路地の喫茶休憩</span>
+                  <span class="place-sub">88m · 2つのリスト</span>
+                </span>
+                <span class="pill">未訪問</span>
+              </button>
+            </aside>
+          </div>
+        </section>
+
+        <section class="panel" data-panel="lists">
+          <div class="topbar">
+            <div>
+              <span class="eyebrow">Lists</span>
+              <h1>リスト</h1>
+            </div>
+            <button class="icon-button" title="作成" aria-label="作成">＋</button>
+          </div>
+          <div class="scroll">
+            <div class="searchbar">⌕ テーマ、店名、エリアで探す</div>
+
+            <section class="section">
+              <div class="section-head">
+                <h2>今まわっているリスト</h2>
+                <span>地図に表示中</span>
+              </div>
+              <button class="list-card" data-list="jimbocho">
+                <span class="list-icon" style="background: #8e5a2a;">📚</span>
+                <span class="list-body">
+                  <span class="place-title">神保町、古本とカレーの半日</span>
+                  <span class="place-sub">古本街を歩いて、最後にカレーで締める。</span>
+                  <span class="list-meta">
+                    <span class="pill green">2 / 4</span>
+                    <span class="pill">保存済み</span>
+                    <span class="pill blue">地図ON</span>
+                  </span>
+                  <span class="progress"><span style="width: 50%;"></span></span>
+                </span>
+              </button>
+            </section>
+
+            <section class="section">
+              <div class="section-head">
+                <h2>おすすめ</h2>
+                <span>飲食店から</span>
+              </div>
+              <button class="list-card" data-list="yoyogi">
+                <span class="list-icon" style="background: #2f80ed;">☕</span>
+                <span class="list-body">
+                  <span class="place-title">代々木公園、朝のコーヒー散歩</span>
+                  <span class="place-sub">朝の公園を歩いて、コーヒーを買って帰る。</span>
+                  <span class="list-meta">
+                    <span class="pill">3 spots</span>
+                    <span class="pill">haru</span>
+                  </span>
+                  <span class="quick-actions">
+                    <span class="action secondary">☆ 保存</span>
+                    <span class="action">◎ 地図へ追加</span>
+                  </span>
+                </span>
+              </button>
+
+              <button class="list-card" data-list="nakameguro">
+                <span class="list-icon" style="background: #d14d72;">🍷</span>
+                <span class="list-body">
+                  <span class="place-title">中目黒、夜ごはんの寄り道</span>
+                  <span class="place-sub">川沿いと小さな飲食店をゆるく回る。</span>
+                  <span class="list-meta">
+                    <span class="pill red">公式</span>
+                    <span class="pill">4 spots</span>
+                  </span>
+                  <span class="quick-actions">
+                    <span class="action secondary">☆ 保存</span>
+                    <span class="action">◎ 地図へ追加</span>
+                  </span>
+                </span>
+              </button>
+            </section>
+
+            <section class="section">
+              <div class="section-head">
+                <h2>自分のリスト</h2>
+                <span>下書き 2件</span>
+              </div>
+              <button class="list-card" data-list="mine">
+                <span class="list-icon" style="background: #1f7a5a;">🍜</span>
+                <span class="list-body">
+                  <span class="place-title">雨の日ラーメン候補</span>
+                  <span class="place-sub">近場で行きやすい店だけ。</span>
+                  <span class="list-meta">
+                    <span class="pill">非公開</span>
+                    <span class="pill">6 places</span>
+                  </span>
+                </span>
+              </button>
+            </section>
+          </div>
+        </section>
+
+        <section class="panel" data-panel="history">
+          <div class="topbar">
+            <div>
+              <span class="eyebrow">Visits</span>
+              <h1>記録</h1>
+            </div>
+            <button class="icon-button" title="絞り込み" aria-label="絞り込み">☰</button>
+          </div>
+          <div class="scroll">
+            <div class="segment" role="tablist" aria-label="記録表示">
+              <button class="active" data-history="timeline">タイムライン</button>
+              <button data-history="calendar">カレンダー</button>
+            </div>
+
+            <div class="history-view active" data-history-view="timeline">
+              <div class="timeline">
+                <article class="visit-card">
+                  <span class="photo curry"></span>
+                  <span>
+                    <span class="eyebrow">今日 13:08</span>
+                    <h3>カレー店候補</h3>
+                    <p>混む前に入れた。次は辛口を試す。</p>
+                    <span class="visit-actions">
+                      <button class="pill green">また行く</button>
+                      <button class="pill">ひとり向き</button>
+                      <button class="pill">神保町</button>
+                    </span>
+                  </span>
+                </article>
+
+                <article class="visit-card">
+                  <span class="photo cafe"></span>
+                  <span>
+                    <span class="eyebrow">6/25 09:42</span>
+                    <h3>コーヒースタンド候補</h3>
+                    <p>朝のテイクアウトによかった。</p>
+                    <span class="visit-actions">
+                      <button class="pill blue">作業向き</button>
+                      <button class="pill">朝</button>
+                    </span>
+                  </span>
+                </article>
+              </div>
+            </div>
+
+            <div class="calendar" data-history-view="calendar">
+              <button class="cal-cell muted">30</button>
+              <button class="cal-cell">1</button>
+              <button class="cal-cell">2</button>
+              <button class="cal-cell has">3</button>
+              <button class="cal-cell">4</button>
+              <button class="cal-cell">5</button>
+              <button class="cal-cell">6</button>
+              <button class="cal-cell">7</button>
+              <button class="cal-cell has">8</button>
+              <button class="cal-cell">9</button>
+              <button class="cal-cell">10</button>
+              <button class="cal-cell">11</button>
+              <button class="cal-cell">12</button>
+              <button class="cal-cell has">13</button>
+              <button class="cal-cell">14</button>
+              <button class="cal-cell">15</button>
+              <button class="cal-cell">16</button>
+              <button class="cal-cell">17</button>
+              <button class="cal-cell has">18</button>
+              <button class="cal-cell">19</button>
+              <button class="cal-cell">20</button>
+              <button class="cal-cell">21</button>
+              <button class="cal-cell">22</button>
+              <button class="cal-cell">23</button>
+              <button class="cal-cell">24</button>
+              <button class="cal-cell has">25</button>
+              <button class="cal-cell">26</button>
+              <button class="cal-cell">27</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" data-panel="me">
+          <div class="topbar">
+            <div>
+              <span class="eyebrow">Me</span>
+              <h1>マイ</h1>
+            </div>
+            <button class="icon-button" title="設定" aria-label="設定">⚙</button>
+          </div>
+          <div class="scroll">
+            <div class="profile-head">
+              <span class="avatar">地</span>
+              <span>
+                <h2>jion</h2>
+                <p>自分用の行きたい店と訪問記録</p>
+              </span>
+            </div>
+
+            <div class="stats-grid">
+              <div class="stat"><strong>18</strong><span>Places</span></div>
+              <div class="stat"><strong>31</strong><span>Visits</span></div>
+              <div class="stat"><strong>7</strong><span>Lists</span></div>
+            </div>
+
+            <section class="section">
+              <div class="section-head">
+                <h2>実行枠</h2>
+                <span>2 / 3</span>
+              </div>
+              <div class="card" style="padding: 12px;">
+                <h3>地図に追加中</h3>
+                <p>神保町、古本とカレーの半日 / 中目黒、夜ごはんの寄り道</p>
+                <div class="progress"><span style="width: 66%;"></span></div>
+              </div>
+            </section>
+
+            <section class="section">
+              <div class="section-head">
+                <h2>設定</h2>
+              </div>
+              <div class="settings-list">
+                <button class="setting-row">
+                  <span>☁</span>
+                  <span class="place-main">
+                    <span class="place-title">iCloud同期</span>
+                    <span class="place-sub">この端末のデータ</span>
+                  </span>
+                  <span class="pill green">ON</span>
+                </button>
+                <button class="setting-row">
+                  <span>⇪</span>
+                  <span class="place-main">
+                    <span class="place-title">リストを書き出す</span>
+                    <span class="place-sub">.tochikanlist</span>
+                  </span>
+                  <span>›</span>
+                </button>
+                <button class="setting-row">
+                  <span>☷</span>
+                  <span class="place-main">
+                    <span class="place-title">地図表示</span>
+                    <span class="place-sub">訪問済み / 未訪問スポット</span>
+                  </span>
+                  <span>›</span>
+                </button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <nav class="tabbar" aria-label="下部ナビ">
+          <button class="tab active" data-tab="map" title="地図"><span>⌖</span><small>地図</small></button>
+          <button class="tab" data-tab="lists" title="リスト"><span>▤</span><small>リスト</small></button>
+          <button class="capture-tab" id="openCapture" title="チェックイン" aria-label="チェックイン">●</button>
+          <button class="tab" data-tab="history" title="記録"><span>◴</span><small>記録</small></button>
+          <button class="tab" data-tab="me" title="マイ"><span>◉</span><small>マイ</small></button>
+        </nav>
+
+        <div class="drawer" id="placeDrawer" aria-hidden="true">
+          <div class="drawer-card" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+            <div class="handle" aria-hidden="true"></div>
+            <button class="icon-button small" id="closeDrawer" style="float: right;" title="閉じる" aria-label="閉じる">×</button>
+            <span class="eyebrow" id="drawerArea">神保町</span>
+            <h2 id="drawerTitle">カレー店候補</h2>
+            <div class="drawer-hero"><span class="photo curry" id="drawerPhoto"></span></div>
+            <p id="drawerText">最後はカレー。混んでいたら近くの候補に切り替える。</p>
+            <div class="list-meta" id="drawerTags">
+              <span class="pill green">訪問済</span>
+              <span class="pill">神保町、古本とカレーの半日</span>
+            </div>
+            <div class="drawer-actions">
+              <button class="action secondary">☆ 保存</button>
+              <button class="action" id="drawerCheckin">● チェックイン</button>
+            </div>
+            <div class="section-head">
+              <h2>Visit</h2>
+              <span id="drawerVisitCount">2回</span>
+            </div>
+            <div class="place-row">
+              <span class="thumb curry"></span>
+              <span class="place-main">
+                <span class="place-title">今日 13:08</span>
+                <span class="place-sub">混む前に入れた。次は辛口を試す。</span>
+              </span>
+              <span class="pill green">また行く</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="capture-modal" id="captureModal" aria-hidden="true">
+          <div class="capture-screen" role="dialog" aria-modal="true" aria-label="チェックイン">
+            <div class="capture-top">
+              <button class="icon-button small" id="closeCapture" title="閉じる" aria-label="閉じる">×</button>
+              <strong>チェックイン</strong>
+              <button class="icon-button small" title="フィルム" aria-label="フィルム">FILM</button>
+            </div>
+            <div class="finder"></div>
+            <div class="candidate-sheet" id="candidateSheet">
+              <div class="section-head">
+                <h2>候補 Place</h2>
+                <span>50m以内</span>
+              </div>
+              <button class="place-row" data-candidate="カレー店候補">
+                <span class="thumb curry"></span>
+                <span class="place-main">
+                  <span class="place-title">カレー店候補</span>
+                  <span class="place-sub">53m · 保存済み Place</span>
+                </span>
+                <span class="pill green">強い候補</span>
+              </button>
+              <button class="place-row" data-candidate="路地の喫茶休憩">
+                <span class="thumb cafe"></span>
+                <span class="place-main">
+                  <span class="place-title">路地の喫茶休憩</span>
+                  <span class="place-sub">88m · 2つのリスト</span>
+                </span>
+                <span class="pill">候補</span>
+              </button>
+            </div>
+            <div class="shutter-row">
+              <button class="capture-tool" title="ライブラリ" aria-label="ライブラリ">□</button>
+              <button class="shutter" id="shutter" title="撮影" aria-label="撮影"></button>
+              <button class="capture-tool" title="反転" aria-label="反転">↻</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast" role="status"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const panels = document.querySelectorAll("[data-panel]");
+    const tabs = document.querySelectorAll("[data-tab]");
+    const drawer = document.getElementById("placeDrawer");
+    const captureModal = document.getElementById("captureModal");
+    const candidateSheet = document.getElementById("candidateSheet");
+    const toast = document.getElementById("toast");
+
+    const places = {
+      curry: {
+        title: "カレー店候補",
+        area: "神保町",
+        text: "最後はカレー。混んでいたら近くの候補に切り替える。",
+        photo: "curry",
+        tags: ["訪問済", "神保町、古本とカレーの半日", "また行く"],
+        visits: "2回"
+      },
+      cafe: {
+        title: "路地の喫茶休憩",
+        area: "神保町",
+        text: "歩き疲れたら喫茶でひと休み。次に行く店を決める。",
+        photo: "cafe",
+        tags: ["未訪問", "2つのリスト", "作業向き"],
+        visits: "0回"
+      },
+      book: {
+        title: "靖国通りの古本街",
+        area: "神保町",
+        text: "店先の棚を眺めながら、気になる一冊を探す。",
+        photo: "sweet",
+        tags: ["未訪問", "古本街", "半日散歩"],
+        visits: "0回"
+      },
+      bistro: {
+        title: "小さなビストロ候補",
+        area: "中目黒",
+        text: "席が空いていたら入るくらいの気軽な候補。",
+        photo: "bistro",
+        tags: ["未訪問", "公式", "夜ごはん"],
+        visits: "0回"
+      }
+    };
+
+    function showTab(name) {
+      panels.forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === name));
+      tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+    }
+
+    function showToast(message) {
+      toast.textContent = message;
+      toast.classList.add("active");
+      window.clearTimeout(showToast.timer);
+      showToast.timer = window.setTimeout(() => toast.classList.remove("active"), 1800);
+    }
+
+    function openDrawer(placeId) {
+      const place = places[placeId] || places.curry;
+      document.getElementById("drawerArea").textContent = place.area;
+      document.getElementById("drawerTitle").textContent = place.title;
+      document.getElementById("drawerText").textContent = place.text;
+      document.getElementById("drawerVisitCount").textContent = place.visits;
+      const photo = document.getElementById("drawerPhoto");
+      photo.className = `photo ${place.photo}`;
+      document.getElementById("drawerTags").innerHTML = place.tags.map((tag, index) => {
+        const color = index === 0 && tag === "訪問済" ? " green" : "";
+        return `<span class="pill${color}">${tag}</span>`;
+      }).join("");
+      drawer.classList.add("active");
+      drawer.setAttribute("aria-hidden", "false");
+    }
+
+    function closeDrawer() {
+      drawer.classList.remove("active");
+      drawer.setAttribute("aria-hidden", "true");
+    }
+
+    function openCapture() {
+      candidateSheet.classList.remove("active");
+      captureModal.classList.add("active");
+      captureModal.setAttribute("aria-hidden", "false");
+    }
+
+    function closeCapture() {
+      captureModal.classList.remove("active");
+      captureModal.setAttribute("aria-hidden", "true");
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => showTab(tab.dataset.tab));
+    });
+
+    document.querySelectorAll("[data-place]").forEach((button) => {
+      button.addEventListener("click", () => openDrawer(button.dataset.place));
+    });
+
+    document.querySelectorAll("[data-list]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const title = button.querySelector(".place-title")?.textContent || "リスト";
+        showToast(`${title} を地図に追加しました`);
+      });
+    });
+
+    document.querySelectorAll("[data-history]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const target = button.dataset.history;
+        document.querySelectorAll("[data-history]").forEach((item) => item.classList.toggle("active", item === button));
+        document.querySelectorAll("[data-history-view]").forEach((view) => view.classList.toggle("active", view.dataset.historyView === target));
+      });
+    });
+
+    document.getElementById("openCapture").addEventListener("click", openCapture);
+    document.getElementById("closeCapture").addEventListener("click", closeCapture);
+    document.getElementById("closeDrawer").addEventListener("click", closeDrawer);
+    document.getElementById("drawerCheckin").addEventListener("click", () => {
+      closeDrawer();
+      openCapture();
+    });
+
+    document.getElementById("shutter").addEventListener("click", () => {
+      candidateSheet.classList.add("active");
+    });
+
+    document.querySelectorAll("[data-candidate]").forEach((button) => {
+      button.addEventListener("click", () => {
+        closeCapture();
+        showTab("history");
+        showToast(`${button.dataset.candidate} にチェックインしました`);
+      });
+    });
+
+    captureModal.addEventListener("click", (event) => {
+      if (event.target === captureModal) closeCapture();
+    });
+
+    drawer.addEventListener("click", (event) => {
+      if (event.target === drawer) closeDrawer();
+    });
+  </script>
+</body>
+</html>

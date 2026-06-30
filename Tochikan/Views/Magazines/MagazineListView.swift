@@ -18,7 +18,7 @@ struct MagazineListView: View {
                 
                 HStack {
                     Text(magazine.emoji)
-                        .font(.system(size: 20))
+                        .font(.az(20))
                         .frame(width: 24)
                     
                     VStack(alignment: .leading) {
@@ -41,7 +41,7 @@ struct MagazineListView: View {
                     }) {
                         Image(systemName: isSubscribed ? "heart.fill" : "heart")
                             .foregroundColor(isSubscribed ? .red : .gray)
-                            .font(.title2)
+                            .font(.az(22))
                     }
                     .buttonStyle(.plain)
                 }

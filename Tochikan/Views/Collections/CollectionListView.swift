@@ -26,7 +26,7 @@ struct CollectionListView: View {
                                 .frame(width: 24)
                         } else {
                             Text(collection.systemIconName)
-                                .font(.system(size: 20))
+                                .font(.az(20))
                                 .frame(width: 24)
                         }
                         VStack(alignment: .leading) {
@@ -95,18 +95,18 @@ struct CollectionListView: View {
                                 }
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 50)
-                                .font(.title2)
+                                .font(.az(22))
                         }
                         
                         VStack(alignment: .leading) {
                             Text("よく使う絵文字から選ぶ")
-                                .font(.caption)
+                                .font(.az(12))
                                 .foregroundStyle(.secondary)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 12) {
                                     ForEach(commonEmojis, id: \.self) { emoji in
                                         Text(emoji)
-                                            .font(.title)
+                                            .font(.az(28))
                                             .onTapGesture {
                                                 newCollectionIcon = emoji
                                             }

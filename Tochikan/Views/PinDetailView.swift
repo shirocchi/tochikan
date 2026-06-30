@@ -1,11 +1,12 @@
 import SwiftUI
 import SwiftData
 import CoreLocation
+import AVKit
 
-/// ピン詳細(ボトムシート)。
-///   - 上部: 写真を丸アイコン風に並べる(タップで主表示を切替)
+/// Visit詳細(ボトムシート)。
+///   - 上部: 写真/動画を大きいカードで見せる
 ///   - 主表示: 選択中メディア。BeReal ペアは DualPhotoView(タップで前後入替)
-///   - 下スクロール: テーマ・タグ・コメント・環境音・住所・日付
+///   - 下スクロール: タグ・コメント・audio・住所・日付
 @MainActor
 struct PinDetailView: View {
     let pinId: UUID
@@ -15,6 +16,9 @@ struct PinDetailView: View {
     @Query(filter: #Predicate<Place> { $0.deletedAt == nil },
            sort: \Place.updatedAt, order: .reverse)
     private var allPlaces: [Place]
+    @Query(filter: #Predicate<UserCollection> { $0.deletedAt == nil },
+           sort: \UserCollection.updatedAt, order: .reverse)
+    private var collections: [UserCollection]
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var allActivePins: [Pin]
     @State private var pin: Pin?
     @State private var images: [UUID: UIImage] = [:]
@@ -64,7 +68,7 @@ struct PinDetailView: View {
             if let pin {
                 content(for: pin)
             } else {
-                ContentUnavailableView("ピンが見つかりません", systemImage: "mappin.slash")
+                ContentUnavailableView("チェックインが見つかりません", systemImage: "mappin.slash")
             }
         }
         .navigationTitle("")
@@ -91,7 +95,7 @@ struct PinDetailView: View {
                 }
             }
         }
-        .confirmationDialog("このピンを削除しますか?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("このチェックインを削除しますか?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("削除", role: .destructive) { deletePin() }
             Button("キャンセル", role: .cancel) {}
         } message: {
@@ -151,7 +155,8 @@ struct PinDetailView: View {
         pin.deletedAt = now
         pin.updatedAt = now
         if let place,
-           activePins(in: place, excludingPinId: pin.id).isEmpty {
+           activePins(in: place, excludingPinId: pin.id).isEmpty,
+           !isSavedInAnyList(place) {
             place.deletedAt = now
             place.updatedAt = now
         }
@@ -168,94 +173,45 @@ struct PinDetailView: View {
         let coverImg = cover.flatMap { images[$0.id] }
         let currentCoverId = pin.coverPhotoId ?? units.first?.cover?.id
         return ScrollView {
-            VStack(spacing: 16) {
-                // ── エディトリアルなヘッダー(中央寄せ)
-                CoverHeader(image: coverImg,
-                            category: pin.category ?? .other,
-                            size: 120,
-                            isDithered: cover?.isDithered ?? false)
+            VStack(alignment: .leading, spacing: 18) {
+                visitHeroCard(pin: pin, units: units, coverImage: coverImg)
 
-                // カテゴリ(タップで変更)
-                Menu {
-                    ForEach(PinCategory.allCases, id: \.self) { c in
-                        Button {
-                            pin.category = c
-                            pin.categorySource = .userEdited
-                            pin.updatedAt = Date()
-                            try? context.save()
-                        } label: { Label(c.label, systemImage: c.symbolName) }
-                    }
-                } label: {
-                    Text((pin.category ?? .other).label)
-                        .font(.az(12, .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .background(.black, in: Capsule())
+                if units.count > 1 {
+                    photoIcons(units, currentCoverId: currentCoverId)
+                }
+                if !units.isEmpty {
+                    coverButton(pin: pin, units: units, currentCoverId: currentCoverId)
                 }
 
-                // タイトル(タップで編集)
-                Button {
-                    titleDraft = pin.aiTitle ?? ""
-                    editingTitle = true
-                } label: {
-                    Text(pin.displayName)
-                        .font(.az(28, .bold))
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.center)
-                }
-                .buttonStyle(.plain)
+                visitCaptionEditor(pin)
 
-                // タグ(タップで削除・＋で追加)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(pin.tags, id: \.self) { tag in
-                            Button {
-                                pin.tags.removeAll { $0 == tag }
-                                pin.updatedAt = Date()
-                                try? context.save()
-                            } label: {
-                                HStack(spacing: 3) {
-                                    Text("#\(tag)")
-                                    Image(systemName: "xmark.circle.fill").font(.az(11)).foregroundStyle(.secondary)
-                                }
-                                .font(.az(12))
-                                .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(.quaternary, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Button { tagDraft = ""; addingTag = true } label: {
-                            Image(systemName: "plus")
-                                .font(.az(12))
-                                .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(.quaternary, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
+                placeAssignmentSection(pin)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                editableTagRail(pin)
+
+                if !pin.companions.isEmpty {
+                    section("with") {
+                        companionChips(pin.companions)
                     }
-                    .padding(.horizontal, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 if let meaning = pin.flowerMeaning, !meaning.isEmpty {
-                    Label(meaning, systemImage: "leaf")
-                        .font(.az(15))
-                        .foregroundStyle(.green)
-                        .multilineTextAlignment(.center)
+                    Label(meaning, systemImage: "sparkle")
+                        .font(.az(14, .bold))
+                        .foregroundStyle(Color.accentColor)
+                        .multilineTextAlignment(.leading)
                 }
 
-                placeAssignmentSection(pin)
-
-                // ── 写真ギャラリーとコメント
-                if !units.isEmpty {
-                    if units.count > 1 { photoIcons(units, currentCoverId: currentCoverId) }
-                    selectedMedia(units)
-                    coverButton(pin: pin, units: units, currentCoverId: currentCoverId)
-                }
-                
-                PinCommentField(pin: pin)
-                    .padding(.top, units.isEmpty ? 0 : 8)
-
-                // ── 環境音
+                // ── audio
                 if let clips = pin.audioClips, !clips.isEmpty {
-                    section("環境音") { audioList(clips.sorted { $0.order < $1.order }, coverImage: coverImg) }
+                    section("audio") { audioList(clips.sorted { $0.order < $1.order }, coverImage: coverImg) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if let clips = pin.videoClips, !clips.isEmpty {
+                    section("video") { videoList(clips.sorted { $0.order < $1.order }) }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
@@ -264,7 +220,7 @@ struct PinDetailView: View {
                     Label(pin.location.formattedAddress ?? "住所取得中…", systemImage: "mappin.and.ellipse")
                         .font(.az(13)).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Text("記録日: \(pin.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    Text("チェックイン: \(pin.createdAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.az(12)).foregroundStyle(.secondary)
                 }
                 .padding(.top, 4)
@@ -283,16 +239,162 @@ struct PinDetailView: View {
 
                 // ── 削除
                 Button(role: .destructive) { confirmDelete = true } label: {
-                    Text("このピンを削除").frame(maxWidth: .infinity)
+                    Text("このチェックインを削除").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).tint(.red)
                 .padding(.top, 4)
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal)
-            .padding(.top, 4)
+            .padding(.top, 14)
             .padding(.bottom, 28)
         }
+        .background(Color(.systemBackground))
+    }
+
+    @ViewBuilder
+    private func categoryMenuItems(for pin: Pin) -> some View {
+        ForEach(PinCategory.allCases, id: \.self) { c in
+            Button {
+                pin.category = c
+                pin.categorySource = .userEdited
+                pin.updatedAt = Date()
+                try? context.save()
+            } label: {
+                Label(c.label, systemImage: c.symbolName)
+            }
+        }
+    }
+
+    private func visitHeroCard(pin: Pin, units: [MediaUnit], coverImage: UIImage?) -> some View {
+        let unit = units.first(where: { $0.id == selectedUnitId }) ?? units.first
+        let videoClips = (pin.videoClips ?? []).sorted { $0.order < $1.order }
+
+        return VisitPhotoCard(
+            title: visitTitle(for: pin),
+            caption: pin.comment,
+            timestamp: pin.createdAt.formatted(date: .omitted, time: .shortened),
+            dateText: visitDateText(pin.createdAt),
+            locationText: pin.location.formattedAddress,
+            categoryText: (pin.category ?? .other).label,
+            categorySystemImage: (pin.category ?? .other).symbolName,
+            tags: pin.tags,
+            onTitleTap: {
+                titleDraft = pin.aiTitle ?? visitTitle(for: pin)
+                editingTitle = true
+            }
+        ) {
+            if let unit,
+               unit.isPair,
+               let back = unit.back,
+               let front = unit.front,
+               let backImg = images[back.id],
+               let frontImg = images[front.id] {
+                DualPhotoView(back: backImg,
+                              front: frontImg,
+                              backIsDithered: back.isDithered,
+                              frontIsDithered: front.isDithered,
+                              cornerRadius: 30,
+                              fill: true)
+            } else if let cover = unit?.cover, let image = images[cover.id] {
+                Image(uiImage: image)
+                    .interpolation(cover.isDithered ? .none : .high)
+                    .resizable()
+                    .scaledToFill()
+            } else if let firstVideo = videoClips.first, let url = MediaStore.url(for: firstVideo.fileName) {
+                VideoPlayer(player: AVPlayer(url: url))
+            } else if let coverImage {
+                Image(uiImage: coverImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(Color(.secondarySystemBackground))
+                    .overlay {
+                        Image(systemName: "camera.fill")
+                            .font(.az(44, .bold))
+                            .foregroundStyle(.secondary)
+                    }
+            }
+        }
+    }
+
+    private func visitCaptionEditor(_ pin: Pin) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("caption")
+                .font(.az(12, .bold))
+                .foregroundStyle(.secondary)
+            PinCommentField(pin: pin)
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.black.opacity(0.06), lineWidth: 1)
+        }
+    }
+
+    private func editableTagRail(_ pin: Pin) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Menu {
+                    categoryMenuItems(for: pin)
+                } label: {
+                    Label((pin.category ?? .other).label, systemImage: (pin.category ?? .other).symbolName)
+                        .font(.az(12, .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.black, in: Capsule())
+                }
+
+                ForEach(pin.tags, id: \.self) { tag in
+                    Button {
+                        pin.tags.removeAll { $0 == tag }
+                        pin.updatedAt = Date()
+                        try? context.save()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("#\(tag)")
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.az(11))
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.az(12, .bold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(.quaternary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button { tagDraft = ""; addingTag = true } label: {
+                    Image(systemName: "plus")
+                        .font(.az(12, .bold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(.quaternary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+
+    private func visitTitle(for pin: Pin) -> String {
+        if let place = assignedPlace(for: pin), !place.name.isEmpty {
+            return place.name
+        }
+        return pin.displayName
+    }
+
+    private func visitDateText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ja_JP")
+        formatter.dateFormat = "M/d(E)"
+        return formatter.string(from: date)
     }
 
     private func shareText(_ pin: Pin) -> String {
@@ -311,7 +413,7 @@ struct PinDetailView: View {
                 NavigationLink {
                     PlaceView(placeId: place.id)
                 } label: {
-                    Label(place.name.isEmpty ? "この場所のページ" : place.name, systemImage: "mappin.circle.fill")
+                    Label(place.name.isEmpty ? "この店のページ" : place.name, systemImage: "mappin.circle.fill")
                         .font(.az(15))
                 }
             }
@@ -319,7 +421,7 @@ struct PinDetailView: View {
             Button {
                 openPlacePicker(for: pin)
             } label: {
-                Label(activePlace == nil ? "場所に追加" : "場所を変更", systemImage: "mappin.and.ellipse")
+                Label(activePlace == nil ? "店を選ぶ" : "店を変更", systemImage: "mappin.and.ellipse")
                     .font(.az(15))
             }
             .buttonStyle(.bordered)
@@ -348,8 +450,8 @@ struct PinDetailView: View {
                             Button {
                                 choosePlace(pinId: pickerPin.id, placeId: nil)
                             } label: {
-                                placeChoiceRow(title: "単独のピン",
-                                               subtitle: "どの場所にも属さない",
+                                placeChoiceRow(title: "あとで店を選ぶ",
+                                               subtitle: "店に紐づけずに残す",
                                                systemImage: "mappin.slash",
                                                selected: pickerPin.assignedPlaceId == nil)
                             }
@@ -359,8 +461,8 @@ struct PinDetailView: View {
                                 Button {
                                     createNewPlace(for: pickerPin)
                                 } label: {
-                                    placeChoiceRow(title: "ここを新しい場所として登録",
-                                                   subtitle: "この記録の場所を基準に新しいPlaceを作成",
+                                    placeChoiceRow(title: "ここを新しい店として登録",
+                                                   subtitle: "このチェックイン位置から店を作成",
                                                    systemImage: "plus.app",
                                                    selected: false)
                                 }
@@ -368,9 +470,9 @@ struct PinDetailView: View {
                             }
                         }
 
-                        Section("場所") {
+                        Section("店") {
                             if choices.isEmpty && mapChoices.isEmpty && !isLoadingPlacePickerMapCandidates {
-                                Text("選べる場所がありません")
+                                Text("選べる店がありません")
                                     .font(.az(13))
                                     .foregroundStyle(.secondary)
                             }
@@ -432,10 +534,10 @@ struct PinDetailView: View {
                         }
                     }
                 } else {
-                    ContentUnavailableView("ピンが見つかりません", systemImage: "mappin.slash")
+                    ContentUnavailableView("チェックインが見つかりません", systemImage: "mappin.slash")
                 }
             }
-            .navigationTitle("場所を選ぶ")
+            .navigationTitle("店を選ぶ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -484,7 +586,7 @@ struct PinDetailView: View {
             .map { place in
                 let distance = distance(from: pin, to: place)
                 return PlaceChoice(id: place.id,
-                                   title: place.name.isEmpty ? "(名称未設定の場所)" : place.name,
+                                   title: place.name.isEmpty ? "(名称未設定の店)" : place.name,
                                    subtitle: placeSubtitle(distance: distance, category: place.category),
                                    systemImage: place.category?.symbolName ?? "mappin.circle",
                                    isCurrent: place.id == currentPlaceId,
@@ -661,6 +763,12 @@ struct PinDetailView: View {
         }
     }
 
+    private func isSavedInAnyList(_ place: Place) -> Bool {
+        collections.contains { collection in
+            (collection.places ?? []).contains { $0.id == place.id }
+        }
+    }
+
     private func assignedPlace(for pin: Pin) -> Place? {
         guard let placeId = pin.assignedPlaceId else { return nil }
         if let place = allPlaces.first(where: { $0.id == placeId }) {
@@ -731,7 +839,7 @@ struct PinDetailView: View {
         }
     }
 
-    /// 選択中の写真をピンのアイコン(代表写真)に設定するボタン。
+    /// 選択中の写真をvisitのメイン写真に設定するボタン。
     @ViewBuilder
     private func coverButton(pin: Pin, units: [MediaUnit], currentCoverId: UUID?) -> some View {
         if let unit = units.first(where: { $0.id == selectedUnitId }) ?? units.first,
@@ -741,7 +849,7 @@ struct PinDetailView: View {
                 pin.updatedAt = Date()
                 try? context.save()
             } label: {
-                Label("この写真をアイコンにする", systemImage: "star")
+                Label("メイン写真にする", systemImage: "star")
                     .font(.az(15))
             }
         }
@@ -781,7 +889,7 @@ struct PinDetailView: View {
                 HStack(spacing: 14) {
                     VinylRecordView(isPlaying: isPlaying, labelImage: coverImage, size: 88)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(clip.title ?? "環境音").font(.az(15, .bold))
+                        Text(clip.title ?? "audio").font(.az(15, .bold))
                         Text("\(Int(clip.duration))秒").font(.az(12)).foregroundStyle(.secondary)
                         Text(isPlaying ? "再生中…" : "タップで再生")
                             .font(.az(11)).foregroundStyle(.secondary)
@@ -790,6 +898,27 @@ struct PinDetailView: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { player.toggle(fileName: clip.fileName) }
+            }
+        }
+    }
+
+    private func videoList(_ clips: [VideoClip]) -> some View {
+        VStack(spacing: 12) {
+            ForEach(clips) { clip in
+                if let url = MediaStore.url(for: clip.fileName) {
+                    VideoPlayer(player: AVPlayer(url: url))
+                        .frame(height: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(alignment: .bottomTrailing) {
+                            Text("\(max(1, Int(clip.duration.rounded())))秒")
+                                .font(.az(11, .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.black.opacity(0.55), in: Capsule())
+                                .padding(8)
+                        }
+                }
             }
         }
     }
@@ -803,6 +932,20 @@ struct PinDetailView: View {
                     Text("#\(tag)")
                         .font(.az(12))
                         .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.quaternary, in: Capsule())
+                }
+            }
+        }
+    }
+
+    private func companionChips(_ names: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(names, id: \.self) { name in
+                    Label(name, systemImage: "person.fill")
+                        .font(.az(12))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                         .background(.quaternary, in: Capsule())
                 }
             }

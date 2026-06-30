@@ -3,25 +3,25 @@ import WidgetKit
 import SwiftUI
 
 /// 街歩きセッションの Live Activity(ロック画面 + ダイナミックアイランド)。
-/// タップ/「撮る」で `tochikan://capture` を開き、記録フォームを起動する。
+/// タップ/「撮る」で `tochikan://capture` を開き、チェックインフォームを起動する。
 struct WalkLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WalkActivityAttributes.self) { context in
             // ロック画面 / バナー
             HStack(spacing: 14) {
                 Image(systemName: "figure.walk")
-                    .font(.title2).foregroundStyle(.white)
+                    .font(.az(22)).foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(.tint, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(context.attributes.title).font(.headline)
-                    Text("\(context.state.pinCount) 件記録 ・ \(elapsed(context.state.startedAt))")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(context.attributes.title).font(.az(17, .semibold))
+                    Text("\(context.state.pinCount) 件チェックイン ・ \(elapsed(context.state.startedAt))")
+                        .font(.az(12)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Link(destination: AppDeepLink.capture) {
                     Label("撮る", systemImage: "camera.fill")
-                        .font(.subheadline.bold())
+                        .font(.az(15, .bold))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.tint, in: Capsule())
                         .foregroundStyle(.white)
@@ -34,15 +34,15 @@ struct WalkLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("街歩き", systemImage: "figure.walk").font(.caption)
+                    Label("街歩き", systemImage: "figure.walk").font(.az(12))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("\(context.state.pinCount)件").font(.caption).foregroundStyle(.secondary)
+                    Text("\(context.state.pinCount)件").font(.az(12)).foregroundStyle(.secondary)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Link(destination: AppDeepLink.capture) {
                         Label("ここを撮る", systemImage: "camera.fill")
-                            .font(.subheadline.bold())
+                            .font(.az(15, .bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(.tint, in: Capsule())

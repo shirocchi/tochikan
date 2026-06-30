@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import SwiftData
 
 /// 地図の詳細設定(POIカテゴリ・交通量・muted)。設定は @AppStorage で永続化。
 struct MapSettingsView: View {
@@ -7,11 +8,44 @@ struct MapSettingsView: View {
     @AppStorage("poiCustomCSV") private var poiCustomCSV = "MKPOICategoryPublicTransport,MKPOICategoryPark"
     @AppStorage("mapTraffic") private var mapTraffic = false
     @AppStorage("mapMuted") private var mapMuted = true
+    @AppStorage("mapShowExecutionSpots") private var mapShowExecutionSpots = true
     @Environment(\.dismiss) private var dismiss
+    @Query(filter: #Predicate<ListRun> { $0.deletedAt == nil },
+           sort: \ListRun.mapAddedAt, order: .forward)
+    private var runs: [ListRun]
+
+    private var activeRuns: [ListRun] {
+        runs.filter(\.isActiveExecution)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("マイリスト") {
+                    Toggle("未訪問スポットを地図に表示", isOn: $mapShowExecutionSpots)
+
+                    if activeRuns.isEmpty {
+                        Text("追加済みのリストはありません")
+                            .font(.az(13))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(activeRuns) { run in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(run.titleSnapshot)
+                                if let list = run.list {
+                                    Text("\(run.activeCheckIns.count)/\(list.activeSpots.count) か所")
+                                        .font(.az(12))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+
+                    Text("マイリストに追加したリストの未訪問スポットを地図に表示します。")
+                        .font(.az(12))
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("施設ラベル(POI)") {
                     Picker("表示", selection: $poiMode) {
                         Text("すべて").tag("all")
@@ -58,6 +92,7 @@ struct MapSettingsView: View {
             }
         )
     }
+
 }
 
 /// 街歩きで使いそうな POI カテゴリの一覧(rawValue と日本語ラベル)。

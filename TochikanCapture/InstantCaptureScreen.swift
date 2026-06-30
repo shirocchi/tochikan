@@ -38,7 +38,7 @@ struct InstantCaptureScreen: View {
                     ditherPreviewFrame: ditherPreviewFrame,
                     cornerRadius: 28
                 )
-                .aspectRatio(1, contentMode: .fit)
+                .aspectRatio(VisitPhotoLayout.photoAspectRatio, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .padding(.horizontal, 14)
                 .padding(.top, 12)

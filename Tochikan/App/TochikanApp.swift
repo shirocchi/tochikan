@@ -3,16 +3,40 @@ import SwiftData
 
 @main
 struct TochikanApp: App {
-    /// SwiftData コンテナ。ローカル保存(MVP は完全にユーザー管理 / 端末内)。
-    /// 将来 CloudKit 同期を入れるときは ModelConfiguration に
-    /// `cloudKitDatabase:` を足すだけ(モデルは CloudKit 互換済み)。
+    private static let cloudKitContainerIdentifier = "iCloud.com.yutashirotani.tochikan"
+
+    /// SwiftData コンテナ。CloudKit Private DB を使い、失敗時はローカル保存へフォールバックする。
     let container: ModelContainer = {
-        let schema = Schema([Place.self, Pin.self, Photo.self, AudioClip.self])
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        let schema = Schema([
+            Place.self,
+            Pin.self,
+            Photo.self,
+            AudioClip.self,
+            VideoClip.self,
+            UserCollection.self,
+            DailyDiary.self,
+            PublishedList.self,
+            PublishedSpot.self,
+            SavedPublishedList.self,
+            ListRun.self,
+            SpotCheckIn.self,
+            PublishedListReview.self
+        ])
+
+        let cloudConfig = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: false,
+            cloudKitDatabase: .private(Self.cloudKitContainerIdentifier)
+        )
         do {
-            return try ModelContainer(for: schema, configurations: [config])
+            return try ModelContainer(for: schema, configurations: [cloudConfig])
         } catch {
-            fatalError("ModelContainer の作成に失敗: \(error)")
+            let localConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+            do {
+                return try ModelContainer(for: schema, configurations: [localConfig])
+            } catch {
+                fatalError("ModelContainer の作成に失敗: \(error)")
+            }
         }
     }()
 
@@ -22,7 +46,7 @@ struct TochikanApp: App {
 
     init() {
         AppFont.register()
-        AppFont.configureUIKitAppearance()   // ナビ/タブのタイトルも共通フォントに
+        AppFont.configureUIKitAppearance()   // ナビ/タブのタイトルも標準フォントに
     }
 
     var body: some Scene {
@@ -35,6 +59,8 @@ struct TochikanApp: App {
                 .onOpenURL { url in
                     if url.scheme == AppDeepLink.scheme, url.host == "capture" {
                         router.captureRequested = true
+                    } else if TochikanListFile.canOpen(url) {
+                        router.pendingListImportURL = url
                     }
                 }
         }

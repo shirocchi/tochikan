@@ -8,5 +8,10 @@ xcuserdata/
 # xcodegen で生成(project.yml が真実の源)
 Tochikan.xcodeproj/
 
+# Local tool scratch/output
+.tmp.drivedownload/
+.tmp.driveupload/
+build.log
+
 # macOS
 .AppleDouble

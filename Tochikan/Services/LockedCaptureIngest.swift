@@ -59,6 +59,8 @@ enum LockedCaptureIngest {
             let pin = Pin(location: PlaceLocation(coordinate: coordinate),
                           authorId: LocalIdentity.current)
             pin.createdAt = date
+            pin.kind = PinKind.visited
+            pin.visibility = Visibility.private
             let photo = Photo(fileName: fileName, width: Int(size.width), height: Int(size.height), order: 0)
             photo.pin = pin
             pin.photos = [photo]

@@ -1,6 +1,6 @@
 name: Tochikan
 options:
-  bundleIdPrefix: com.tochikan
+  bundleIdPrefix: com.yutashirotani.tochikan
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
@@ -9,6 +9,10 @@ targets:
   Tochikan:
     type: application
     platform: iOS
+    attributes:
+      SystemCapabilities:
+        com.apple.iCloud:
+          enabled: 1
     sources:
       - Tochikan
       - Shared
@@ -20,35 +24,129 @@ targets:
       properties:
         CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)"
         CFBundleExecutable: "$(EXECUTABLE_NAME)"
+        CFBundleDisplayName: "maplist"
         CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: "$(PRODUCT_NAME)"
         CFBundlePackageType: "$(PRODUCT_BUNDLE_PACKAGE_TYPE)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: maplist list
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.yutashirotani.tochikan.list
         CFBundleURLTypes:
-          - CFBundleURLName: com.tochikan.app
+          - CFBundleURLName: com.yutashirotani.tochikan
             CFBundleURLSchemes:
               - tochikan
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSRequiresIPhoneOS: true
-        NSLocationWhenInUseUsageDescription: "街歩き中に気づいた場所を現在地に記録するために使います。"
-        NSCameraUsageDescription: "場所の写真を記録するために使います。"
+        NSLocationWhenInUseUsageDescription: "チェックインする店へ現在地を添えるために使います。"
+        NSCameraUsageDescription: "場所の写真チェックインのために使います。"
         NSPhotoLibraryUsageDescription: "場所に写真を添付するために使います。"
-        NSMicrophoneUsageDescription: "場所の環境音(蝉の音や街の喧騒など)を記録するために使います。"
-        NSPhotoLibraryAddUsageDescription: "記録した写真をカメラロールに保存するために使います。"
+        NSMicrophoneUsageDescription: "動画チェックインの音声を記録するために使います。"
+        NSPhotoLibraryAddUsageDescription: "チェックインした写真をカメラロールに保存するために使います。"
+        NSUbiquitousContainers:
+          iCloud.com.yutashirotani.tochikan:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: maplist
+            NSUbiquitousContainerSupportedFolderLevels: Any
         NSSupportsLiveActivities: true
+        LSSupportsOpeningDocumentsInPlace: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations: {}
         UILaunchScreen: {}
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.yutashirotani.tochikan.list
+            UTTypeDescription: maplist list
+            UTTypeConformsTo:
+              - public.json
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - tochikanlist
+              public.mime-type:
+                - application/vnd.tochikan.list+json
     settings:
       base:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: 1
-        PRODUCT_BUNDLE_IDENTIFIER: com.tochikan.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.yutashirotani.tochikan
         # 実機インストール用の署名(自動署名)
-        DEVELOPMENT_TEAM: BU2PH2UTNS
+        DEVELOPMENT_TEAM: 7K7X92M524
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Tochikan/Tochikan.entitlements
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+
+  TochikanLists:
+    type: application
+    platform: iOS
+    attributes:
+      SystemCapabilities:
+        com.apple.iCloud:
+          enabled: 1
+    sources:
+      - path: TochikanLists
+      - path: Tochikan
+        excludes:
+          - App/TochikanApp.swift
+          - Info.plist
+          - Tochikan.entitlements
+      - Shared
+    info:
+      path: TochikanLists/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)"
+        CFBundleDisplayName: "maplist Lists"
+        CFBundleExecutable: "$(EXECUTABLE_NAME)"
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: "$(PRODUCT_NAME)"
+        CFBundlePackageType: "$(PRODUCT_BUNDLE_PACKAGE_TYPE)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: maplist list
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.yutashirotani.tochikan.list
+        CFBundleURLTypes:
+          - CFBundleURLName: com.yutashirotani.tochikan.lists
+            CFBundleURLSchemes:
+              - tochikan-lists
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSRequiresIPhoneOS: true
+        NSLocationWhenInUseUsageDescription: "マイリストの場所へ現在地から向かうために使います。"
+        NSCameraUsageDescription: "場所の写真チェックインのために使います。"
+        NSPhotoLibraryUsageDescription: "場所に写真を添付するために使います。"
+        NSMicrophoneUsageDescription: "動画チェックインの音声を記録するために使います。"
+        NSPhotoLibraryAddUsageDescription: "チェックインした写真をカメラロールに保存するために使います。"
+        NSSupportsLiveActivities: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
+        UILaunchScreen: {}
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.yutashirotani.tochikan.list
+            UTTypeDescription: maplist list
+            UTTypeConformsTo:
+              - public.json
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - tochikanlist
+              public.mime-type:
+                - application/vnd.tochikan.list+json
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: 1
+        PRODUCT_BUNDLE_IDENTIFIER: com.yutashirotani.tochikan.lists
+        DEVELOPMENT_TEAM: 7K7X92M524
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: TochikanLists/TochikanLists.entitlements
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
 
@@ -58,10 +156,11 @@ targets:
     sources:
       - TochikanWidgets
       - Shared
+      - path: Tochikan/Views/Font+System.swift
     info:
       path: TochikanWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Tochikan
+        CFBundleDisplayName: maplist
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
@@ -71,12 +170,12 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: 1
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_BUNDLE_IDENTIFIER: com.tochikan.app.widgets
-        DEVELOPMENT_TEAM: BU2PH2UTNS
+        PRODUCT_BUNDLE_IDENTIFIER: com.yutashirotani.tochikan.widgets
+        DEVELOPMENT_TEAM: 7K7X92M524
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
-        INFOPLIST_KEY_CFBundleDisplayName: Tochikan
+        INFOPLIST_KEY_CFBundleDisplayName: maplist
 
   TochikanCapture:
     type: extensionkit-extension
@@ -89,20 +188,16 @@ targets:
       - path: Tochikan/Views/InstantCameraView.swift
       - path: Tochikan/Views/InstantCameraSession.swift
       - path: Tochikan/Views/InstantFrame.swift
-      - path: Tochikan/Views/Font+Azeret.swift
+      - path: Tochikan/Views/Font+System.swift
       - path: Tochikan/Services/ImageProcessing.swift
-      - path: Tochikan/Resources/AzeretMono-Regular.ttf
-      - path: Tochikan/Resources/AzeretMono-Medium.ttf
-      - path: Tochikan/Resources/AzeretMono-Bold.ttf
-      - path: Tochikan/Resources/851H-kktt_004.ttf
     info:
       path: TochikanCapture/Info.plist
       properties:
-        CFBundleDisplayName: Tochikan
+        CFBundleDisplayName: maplist
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        NSCameraUsageDescription: "ロックを開かずにその場で場所の写真を記録するために使います。"
-        NSLocationWhenInUseUsageDescription: "記録した写真に現在地を添えるために使います。"
+        NSCameraUsageDescription: "ロックを開かずにその場で写真チェックインするために使います。"
+        NSLocationWhenInUseUsageDescription: "チェックインした写真に現在地を添えるために使います。"
         EXAppExtensionAttributes:
           EXExtensionPointIdentifier: com.apple.securecapture
     settings:
@@ -110,9 +205,9 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: 1
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_BUNDLE_IDENTIFIER: com.tochikan.app.capture
-        DEVELOPMENT_TEAM: BU2PH2UTNS
+        PRODUCT_BUNDLE_IDENTIFIER: com.yutashirotani.tochikan.capture
+        DEVELOPMENT_TEAM: 7K7X92M524
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
-        INFOPLIST_KEY_CFBundleDisplayName: Tochikan
+        INFOPLIST_KEY_CFBundleDisplayName: maplist

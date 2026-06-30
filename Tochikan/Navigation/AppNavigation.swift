@@ -2,34 +2,38 @@ import Foundation
 
 // MARK: - 画面ナビゲーションの語彙(型安全)
 //
-// 構成: マップ中心 + カレンダー + ノート。
-//   - 地図は収集、カレンダーは日付軸の振り返り、ノートはテーマ別の書き留め。
-//   - 記録・詳細・編集は当面マップ上にシートで出す。
+// 構成: 地図 + リスト + チェックイン + visit + マイページ。
+//   - 地図は保存済み Place の俯瞰、リストは行きたい店の整理。
+//   - チェックインはどのタブからでも即起動する中央アクション。
+//   - visit は Visit(Pin) の logs/calendar 振り返り。
 
 /// 最上位タブ。
-/// `.capture` は画面を持たないアクション専用タブ。選択させず、押下時に
-/// 地図へ戻して記録フォームを開く(RootTabView で選択をインターセプト)。
+/// `.capture` は画面を持たないアクション専用タブ。
+/// RootTabView で選択をインターセプトし、チェックインフォームを開く。
 enum AppTab: String, Hashable, CaseIterable {
     case map
-    case calendar
-    case notes
+    case lists
     case capture
+    case records
+    case profile
 
     var title: String {
         switch self {
         case .map: "地図"
-        case .calendar: "カレンダー"
-        case .notes: "リスト"
-        case .capture: "記録"
+        case .lists: "リスト"
+        case .capture: "チェックイン"
+        case .records: "visit"
+        case .profile: "マイ"
         }
     }
 
     var systemImage: String {
         switch self {
         case .map: "map"
-        case .calendar: "calendar"
-        case .notes: "list.bullet.rectangle"
+        case .lists: "list.bullet.rectangle"
         case .capture: "plus"
+        case .records: "clock.arrow.circlepath"
+        case .profile: "person.crop.circle"
         }
     }
 }
@@ -38,16 +42,18 @@ enum AppTab: String, Hashable, CaseIterable {
 enum AppSheet: Identifiable, Hashable {
     case pinDetail(pinId: UUID)   // ボトムシート詳細(下スクロールで詳細情報)
     case place(placeId: UUID)     // 場所のページ(Place単位)
+    case executionList(runId: UUID)
 
     var id: String {
         switch self {
         case .pinDetail(let pinId): return "detail-\(pinId)"
         case .place(let placeId):   return "place-\(placeId)"
+        case .executionList(let runId): return "execution-list-\(runId)"
         }
     }
 }
 
-/// 記録フォームのモード。new/edit で同じ画面を使い回す。
+/// チェックインフォームのモード。new/edit で同じ画面を使い回す。
 /// (将来、体験を分けたくなったら別画面に割れるよう enum で分離しておく)
 enum PinFormMode: Identifiable, Hashable {
     case new(latitude: Double, longitude: Double)  // 新規。位置を渡す
