@@ -1,3 +1,137 @@
+# 引き継ぎメモ 2026-06-30(Codex / リスト画面 Apple Books 風 UI)
+
+この節が最新。旧 `HANDOFF.md` の下部は 2026-06-21/22 のフィルム統合メモで、古い箇所がある。全体方針は `AGENTS.md` を優先しつつ、**リスト画面まわりの現状はこの節を優先**。
+
+## 作業場所・検証コマンド
+- 作業ディレクトリ: `/Users/jion/Documents/tochikan`
+- 触っている中心ファイル: `Tochikan/Views/Lists/ListBooksHomeView.swift`
+- 実機ビルド/インストールは必ず main 本体から行う。worktree からは NG。
+- 直近のビルド/インストール手順:
+  ```bash
+  cd /Users/jion/Documents/tochikan
+  xcodegen generate
+  xcodebuild -project Tochikan.xcodeproj -scheme Tochikan -configuration Debug \
+    -destination 'generic/platform=iOS' -derivedDataPath /tmp/tochikan-main -allowProvisioningUpdates build
+  xcrun devicectl device install app --device CE7BD391-CBA0-58A4-8C98-A2542C73A2C1 \
+    /tmp/tochikan-main/Build/Products/Debug-iphoneos/Tochikan.app
+  ```
+- 直近の状態では `BUILD SUCCEEDED`、実機 install 成功済み。
+- 既存 warning: `ListBooksHomeView.swift` 内の `UIDevice.current.name` が main actor-isolated という warning が出る。今回のリスト詳細 pull 挙動とは無関係。
+
+## ユーザーの最新要求
+Apple Books の本詳細ページのように、リスト詳細カードを下に引いたとき:
+
+1. 背後の shelf/list home が本当に透けて見える。
+2. かなり下まで弾ける、深く pull できる。
+3. pull 中に不自然な人工バウンスで操作を邪魔しない。
+4. shelf に戻る/閉じる時だけ、ほんの少しバウンスする。
+5. 参考画像 `/Users/jion/Downloads/IMG_6968.PNG` のように「前面カードの裏に元画面が見えている」状態にしたい。
+
+ユーザーからの直近フィードバック:
+- 「全然再現できていない」
+- 「透けていない」
+- 原因特定と改善方針を求められた。
+
+## 現状の実装
+`ListBooksHomeView.swift` には Apple Books 風のリスト UI がある。
+
+- メインのリスト画面は shelf 形式。
+- 詳細表示は `ListBooksDetailOverlay` と `ListBooksDetailCard`。
+- 横方向のページ切り替えは `ScrollView(.horizontal)` + `.scrollTargetBehavior(.viewAligned(limitBehavior: .always))` + `.scrollPosition($config.scrollPosition)`。
+  - ここは以前、独自 drag 実装に変えてページ遷移品質が悪化したため、現在は SwiftUI のネイティブ scroll に戻している。
+  - **次の作業者は、横ページングを安易にカスタム DragGesture 化しないこと。**
+- 詳細カード内の縦スクロールは `ScrollView(.vertical)`。
+- pull 距離は `onScrollGeometryChange` で `rawPullDistance = max(-offsetY, 0)` として取得している。
+- `ListBooksDetailOverlay` 側で `activePullDistance` を受け取り、背景の dim opacity を少し下げる処理が入っている。
+- close アニメーションだけ `.spring(response: 0.34, dampingFraction: 0.84, blendDuration: 0.04)` にしてある。
+
+直近で一度入れて外したもの:
+- `pullDistance` を state に持ち、詳細カード全体へ `.offset(y: pullDistance)` と `.scaleEffect(...)` をかけた。
+- しかし pull 中に人工的なバウンスが発生し、「このエフェクトで下に引けない」と言われたため外した。
+- その結果、現在は pull 中の邪魔は減ったが、Apple Books 風の「かなり下まで弾ける」「背後が透ける」再現はまだ弱い。
+
+## 未達の原因
+現在の問題は SwiftUI の限界ではなく、**レイヤー構造の設計が Apple Books と違う**こと。
+
+### 1. 詳細カード自身が背後を隠している
+`ListBooksDetailCard` の外側 `.background` に、`detailTopShape.fill(ListBooksPalette.color(for: item).gradient)` が敷かれている。
+これが `ScrollView` の背面に残り、pull しても shelf ではなく半透明っぽい灰色/色面が見える。
+
+該当箇所の目安:
+- `ListBooksHomeView.swift` の `ListBooksDetailCard.body` 後半、`.background { detailTopShape ... }`
+
+この背景は「topCard の背景」と「詳細カード全体の backing」が混ざっている。Apple Books 風にするには、背後を見せたい場面でここが邪魔。
+
+### 2. dim だけ薄くしても透けない
+`ListBooksDetailOverlay` で `dimOpacity` は pull に応じて下げているが、その下に上記の不透明なカード背景があるため、実際には shelf まで透けない。
+
+「透けている」のは dim レイヤーだけで、ユーザーが求めている「詳細ページの裏に元の棚が見える」状態ではない。
+
+### 3. ScrollView の overscroll に任せているだけ
+現状は詳細ページそのものが下に逃げるのではなく、縦 ScrollView の overscroll に近い動き。
+Apple Books の参考は、前面の page/card surface 全体が下に移動して、上の隙間から元画面が見える。
+
+### 4. 閉じる判定が早い
+`shouldCloseByPull(rawPullDistance:)` は `rawPullDistance > 240` で即 close している。
+これだと「結構下まで弾ける」前に閉じる。さらに、指を離した時ではなく距離を超えた瞬間に閉じるので Apple Books の感触から遠い。
+
+## 次にやるべき改善方針
+安全に要求へ近づけるなら、以下の順番で直す。
+
+### Step 1: 透けない原因の背景を分離する
+- `ListBooksDetailCard` 外側の固定 `.background { detailTopShape.fill(...) }` を外す、または pull 中だけ opacity を 0 に近づける。
+- 色付き背景は `topCard` の `.background` に限定する。
+- `detailPage` の白背景は下の本文ページとして残してよいが、pull 中に上へ白い余白が出るなら、top surface と本文ページを同じ moving surface として扱う。
+
+### Step 2: 背景 dim をもっと薄くする
+現在の `dimOpacity` は pull 最大でも `0.34` 程度で、参考より濃い。
+目安:
+- 通常詳細表示: `0.55〜0.65`
+- pull 中深い状態: `0.10〜0.18`
+
+ただし、dim を薄くするだけでは不十分。Step 1 でカード背面を消す必要がある。
+
+### Step 3: 「詳細ページ全体」を動く surface として扱う
+Apple Books 風にするには、`topCard + detailPage` をまとめた一つの前面 surface として、pull 距離に応じて下へ移動させる。
+
+ただし前回の失敗から、単純に `ScrollView` 自体へ `offset` と `scaleEffect` をかけると操作が重くなる可能性がある。
+おすすめは:
+- `rawPullDistance` は `onScrollGeometryChange` で読む。
+- 指についてくる間はアニメーションなし。
+- 動かす対象は「背景 backing」ではなく、表示 surface の root。
+- pull 中の scale は基本なし、入れてもごく弱くする。
+
+### Step 4: 閉じる判定を「即時」から「リリース時」に寄せる
+理想は DragGesture の `onEnded` で判定することだが、横 ScrollView と縦 ScrollView があるので gesture 競合に注意。
+ネイティブ scroll 品質を守るなら:
+- まずは閾値を `360〜420` に上げる。
+- 即 close ではなく、`rawPullDistance` が深い時だけ close 候補にし、scroll が戻り始めた/offset が 0 に戻るタイミングで close する案もある。
+- ただし SwiftUI の scroll end 検出が曖昧なら、最小限の `simultaneousGesture(DragGesture(minimumDistance: 12))` で vertical drag の ended だけ拾う。横方向 drag には反応しないよう `abs(translation.height) > abs(translation.width) * 1.4` などでガードする。
+
+### Step 5: shelf に戻る時だけ spring
+- pull 中は `.animation` をかけない。
+- `close()` の `showDetailView = false` のアニメーションだけ spring。
+- spring は現状の `.spring(response: 0.34, dampingFraction: 0.84, blendDuration: 0.04)` で悪くないが、強すぎるなら `dampingFraction: 0.90` にする。
+
+## 避けるべきこと
+- 横ページングを自作 DragGesture に置き換えない。前に品質が落ち、ユーザーから戻すよう言われた。
+- pull 中に強い `.scaleEffect` をかけない。前回「下に引けない」原因になった。
+- `ListBooksCoverView` の matchedGeometry/scrollPosition 周りを大きく崩さない。以前、別ページ移動後に表紙が変に見える問題があった。
+- 旧フィルム関連や Pin/Place データ管理には触れない。今回の焦点はリスト詳細 UI の pull-down 挙動。
+
+## ユーザーへ説明済みの見立て
+ユーザーには以下を説明済み:
+
+- 現状は「グレー幕だけ薄くしている」が、詳細カードの不透明背景が shelf を隠している。
+- だから透けて見えない。
+- Apple Books 風にするには、前面カード surface と背後 dim と shelf を分離し、カード全体が下に逃げる構造に直す必要がある。
+
+## 参考画像
+- ユーザーが求める挙動: `/Users/jion/Downloads/IMG_6968.PNG`
+- 現状の失敗例: `/Users/jion/Downloads/IMG_6970.PNG`
+
+---
+
 # 引き継ぎメモ(Tochikan / フィルム=ディザ統合)
 
 最終更新: 2026-06-21 / 直近の作業者: Claude(codex と並行編集)
