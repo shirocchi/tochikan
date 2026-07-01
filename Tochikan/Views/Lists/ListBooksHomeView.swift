@@ -527,7 +527,10 @@ private struct ListBooksDetailOverlay: View {
                             safeAreaTop: safeArea.top,
                             relativePageIndex: index - activeIndex,
                             config: $config,
-                            isScrolled: { isAnyCardScrolled = $0 },
+                            isScrolled: { scrolled in
+                                guard config.activeID == item.id || config.selectedItem?.id == item.id else { return }
+                                isAnyCardScrolled = scrolled
+                            },
                             pullChanged: { pullDistance in
                                 guard config.activeID == item.id || config.selectedItem?.id == item.id else { return }
                                 activePullDistance = pullDistance
@@ -610,9 +613,12 @@ private struct ListBooksDetailCard: View {
         let scrollPullCompensation = (isPullGestureActive || isClosingFromPull) ? -pullDownOffset : 0
 
         ScrollView(.vertical) {
-            cardScene(revealProgress: revealProgress)
-                .offset(y: scrollPullCompensation)
-                .padding(.horizontal, -parentHorizontalPadding * scrollProperties.listBooksTopInsetProgress)
+            ZStack(alignment: .top) {
+                cardScene(revealProgress: revealProgress)
+                    .frame(width: cardSurfaceWidth, alignment: .top)
+            }
+            .frame(width: baseCardWidth, alignment: .center)
+            .offset(y: scrollPullCompensation)
         }
         .scrollPosition($scrollPosition)
         .scrollDisabled(isClosingFromPull || isPullGestureActive)
@@ -625,7 +631,7 @@ private struct ListBooksDetailCard: View {
             scrollProperties = newValue
             let offsetY = newValue.listBooksOffsetY
             let rawPullDistance = max(-offsetY, 0)
-            isPageScrolled = offsetY > 0
+            isPageScrolled = newValue.contentOffset.y > 1
             if !isPullGestureActive {
                 pullChanged(rawPullDistance)
             }
@@ -676,13 +682,14 @@ private struct ListBooksDetailCard: View {
     }
 
     private var pullToCloseGesture: some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { value in
                 if !isDragGestureActive {
                     isDragGestureActive = true
                     pullGestureStartedAtTop = canStartPullGesture
                 }
 
+                guard isVerticalPull(value.translation) else { return }
                 let distance = max(value.translation.height, 0)
                 guard pullGestureStartedAtTop else { return }
                 guard distance > 0 else {
@@ -718,6 +725,18 @@ private struct ListBooksDetailCard: View {
         guard config.showDetailView else { return false }
         guard config.activeID == item.id || config.selectedItem?.id == item.id else { return false }
         return scrollProperties.listBooksOffsetY <= 1
+    }
+
+    private func isVerticalPull(_ translation: CGSize) -> Bool {
+        translation.height > 0 && translation.height > abs(translation.width) * 1.2
+    }
+
+    private var baseCardWidth: CGFloat {
+        size.width - (parentHorizontalPadding * 2)
+    }
+
+    private var cardSurfaceWidth: CGFloat {
+        ListBooksHeroMetrics.lerp(baseCardWidth, size.width, scrollProperties.listBooksWidthExpansionProgress)
     }
 
     private func cardTransform(progress: CGFloat) -> (scaleX: CGFloat, scaleY: CGFloat, offset: CGSize, hasSourceFrame: Bool) {
@@ -781,8 +800,7 @@ private struct ListBooksDetailCard: View {
         }
         .foregroundStyle(.white)
         .padding(15)
-        .frame(maxWidth: size.width - (parentHorizontalPadding * 2))
-        .frame(maxWidth: .infinity)
+        .frame(width: cardSurfaceWidth)
         .frame(height: size.height * 0.88, alignment: .top)
         .background {
             detailTopShape
@@ -805,8 +823,7 @@ private struct ListBooksDetailCard: View {
             Spacer(minLength: 0)
         }
         .padding(15)
-        .frame(maxWidth: size.width - (parentHorizontalPadding * 2))
-        .frame(maxWidth: .infinity)
+        .frame(width: cardSurfaceWidth)
         .frame(height: size.height * 0.88, alignment: .top)
     }
 
@@ -851,7 +868,7 @@ private struct ListBooksDetailCard: View {
 
     private func cardRevealMask(_ progress: CGFloat) -> some View {
         let coverSize = ListBooksHeroMetrics.detailCoverSize(for: size)
-        let cardWidth = size.width - (parentHorizontalPadding * 2)
+        let cardWidth = cardSurfaceWidth
         let coverCenterY = ListBooksHeroMetrics.detailCoverCenterY(for: size)
         let fullHeight = max(size.height * 3, 2_400)
         let revealWidth = ListBooksHeroMetrics.lerp(coverSize.width, cardWidth, progress)
@@ -1443,8 +1460,8 @@ private extension ScrollGeometry {
         contentOffset.y + contentInsets.top
     }
 
-    var listBooksTopInsetProgress: CGFloat {
-        guard contentInsets.top > 0 else { return 0 }
-        return max(min(listBooksOffsetY / contentInsets.top, 1), 0)
+    var listBooksWidthExpansionProgress: CGFloat {
+        let expansionDistance = max(contentInsets.top, 64)
+        return max(min(listBooksOffsetY / expansionDistance, 1), 0)
     }
 }
