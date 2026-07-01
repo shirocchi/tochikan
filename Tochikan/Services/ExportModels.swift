@@ -169,6 +169,9 @@ struct PublishedListDTO: Codable {
     var isOfficial: Bool?
     var publicationState: String
     var publishedAt: Date?
+    var publicRecordName: String?
+    var currentPublicVersionRecordName: String?
+    var publicVersionNumber: Int?
     var spots: [PublishedSpotDTO]
 }
 

@@ -74,7 +74,7 @@ struct PinFormView: View {
     @State private var filmGrainAmount = FilmPreset.defaultGrainAmount
     @State private var asciiFrame = ""
     @State private var ditherPreviewFrame: UIImage?
-    @State private var viewfinderAspectRatio: CGFloat = 1
+    @State private var viewfinderAspectRatio: CGFloat = VisitPhotoLayout.photoAspectRatio
     @Namespace private var recordNamespace
 
     init(mode: PinFormMode, startsFinderOpen: Bool = false, onDismiss: (() -> Void)? = nil) {
@@ -1018,11 +1018,9 @@ struct PinFormView: View {
     }
 
     private var viewfinderCaptureAspectRatio: CGFloat {
-        let bounds = camera.preview.bounds
-        let liveAspect = bounds.width / max(bounds.height, 1)
-        let aspect = liveAspect.isFinite && bounds.width > 1 && bounds.height > 1
-            ? liveAspect
-            : viewfinderAspectRatio
+        let aspect = viewfinderAspectRatio.isFinite && viewfinderAspectRatio > 0.2
+            ? viewfinderAspectRatio
+            : VisitPhotoLayout.photoAspectRatio
         return min(max(aspect, 0.35), 2.5)
     }
 

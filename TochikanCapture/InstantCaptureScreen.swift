@@ -20,7 +20,7 @@ struct InstantCaptureScreen: View {
     @State private var filmGrainAmount = FilmPreset.defaultGrainAmount
     @State private var asciiFrame = ""
     @State private var ditherPreviewFrame: UIImage?
-    @State private var viewfinderAspect: CGFloat = 1
+    @State private var viewfinderAspect: CGFloat = VisitPhotoLayout.photoAspectRatio
     @State private var captureFlash = false
     @State private var location = CaptureLocationProvider()
 
@@ -178,7 +178,9 @@ struct InstantCaptureScreen: View {
         withAnimation(.easeOut(duration: 0.08)) { captureFlash = true }
         let preset = filmPreset
         let grain = filmGrainAmount
-        let aspect = min(max(viewfinderAspect, 0.35), 2.5)
+        let aspect = viewfinderAspect.isFinite && viewfinderAspect > 0.2
+            ? min(max(viewfinderAspect, 0.35), 2.5)
+            : VisitPhotoLayout.photoAspectRatio
         camera.capture { image in
             withAnimation(.easeIn(duration: 0.15)) { captureFlash = false }
             guard let image else { return }

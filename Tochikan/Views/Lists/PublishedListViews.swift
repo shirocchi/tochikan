@@ -1028,6 +1028,7 @@ struct PublishedListDetailView: View {
     @State private var reviewComment = ""
     @State private var shareFile: ShareFile?
     @State private var shareMessage: String?
+    @State private var isPublishingPublic = false
 
     private struct RunDestination: Hashable, Identifiable {
         let id: UUID
@@ -1166,6 +1167,15 @@ struct PublishedListDetailView: View {
                         share(list)
                     } label: {
                         Label("リストを共有", systemImage: "square.and.arrow.up")
+                    }
+
+                    if list.sourceCollectionId != nil {
+                        Button {
+                            publishPublic(list)
+                        } label: {
+                            Label(publicPublishTitle(for: list), systemImage: "globe")
+                        }
+                        .disabled(!CloudKitDataSync.iCloudAvailable || isPublishingPublic)
                     }
 
                     if state != .notAdded {
@@ -1516,6 +1526,24 @@ struct PublishedListDetailView: View {
             shareFile = ShareFile(url: try DataPortability.exportPublishedList(list))
         } catch {
             shareMessage = "リストを共有できませんでした"
+        }
+    }
+
+    private func publicPublishTitle(for list: PublishedList) -> String {
+        list.publicVersionNumber == 0 ? "公開する" : "再公開 v\(list.publicVersionNumber + 1)"
+    }
+
+    private func publishPublic(_ list: PublishedList) {
+        guard !isPublishingPublic else { return }
+        isPublishingPublic = true
+        Task {
+            do {
+                let result = try await CloudKitDataSync.publishToPublicDB(list, context: context)
+                shareMessage = result.message
+            } catch {
+                shareMessage = "公開できませんでした: \(error.localizedDescription)"
+            }
+            isPublishingPublic = false
         }
     }
 
@@ -2913,108 +2941,34 @@ struct AccountView: View {
     private var places: [Place]
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil })
     private var pins: [Pin]
-    @Query private var photos: [Photo]
-    @Query private var audioClips: [AudioClip]
-    @Query private var videoClips: [VideoClip]
     @Query(filter: #Predicate<UserCollection> { $0.deletedAt == nil })
     private var collections: [UserCollection]
     @Query(filter: #Predicate<PublishedList> { $0.deletedAt == nil })
     private var publishedLists: [PublishedList]
 
+    @AppStorage("tochikan.iCloudSyncEnabled") private var iCloudSyncEnabled = false
     @State private var mediaSummary = MediaStore.Summary()
-    @State private var cloudMediaSummary = MediaStore.Summary()
-    @State private var exportURL: URL?
-    @State private var showShare = false
-    @State private var showImporter = false
     @State private var isWorking = false
     @State private var message: String?
-    @State private var confirmation: DataManagementConfirmation?
 
     var body: some View {
         Form {
-            Section("現在の保存方式") {
-                Label(iCloudStatusText, systemImage: iCloudAvailable ? "icloud.fill" : "icloud.slash")
-                    .foregroundStyle(iCloudAvailable ? .primary : .secondary)
-                LabeledContent("Pin / Place / List", value: iCloudAvailable ? "このiPhone + iCloud" : "このiPhone")
-                LabeledContent("写真 / 動画 / 音声", value: "このiPhone")
-                Text("場所、Pin、リスト、写真情報などのSwiftDataメタデータはiCloud Private DBに同期されます。写真・動画・音声の実ファイルは現在ローカル保存です。")
-                    .font(.az(12))
-                    .foregroundStyle(.secondary)
+            Section("iCloud同期") {
+                Toggle("iCloud同期", isOn: iCloudSyncBinding)
+                    .disabled(!iCloudAvailable || isWorking)
+                LabeledContent("データ", value: formattedMegabytes(localSyncBytes))
             }
 
-            Section("この端末のデータ") {
-                LabeledContent("Pin", value: "\(pins.count)")
-                LabeledContent("Place", value: "\(places.count)")
-                LabeledContent("List", value: "\(collections.count + publishedLists.count)")
-                LabeledContent("写真レコード", value: "\(photos.count)")
-                LabeledContent("音声 / 動画レコード", value: "\(audioClips.count + videoClips.count)")
-                LabeledContent("メディアファイル", value: "\(mediaSummary.fileCount)")
-                LabeledContent("メディア容量", value: mediaSummary.formattedSize)
-                LabeledContent("iCloud Media", value: "\(cloudMediaSummary.fileCount)件 / \(cloudMediaSummary.formattedSize)")
-            }
-
-            Section("バックアップ") {
-                Button {
-                    exportBackup()
-                } label: {
-                    Label("写真込みバックアップを書き出す", systemImage: "square.and.arrow.up")
-                }
-
-                Button {
-                    showImporter = true
-                } label: {
-                    Label("バックアップを読み込む", systemImage: "square.and.arrow.down")
-                }
-
-                Label("メタデータはiCloudで復元できます", systemImage: "checkmark.icloud")
-                Text("同じApple IDでiCloudにサインインしている端末なら、Tochikanを入れるだけでPinやリストの情報は戻ります。")
-                    .font(.az(12))
-                    .foregroundStyle(.secondary)
-
-                Label("写真・動画のiCloud同期は未対応", systemImage: "photo.stack")
-                Text("今のままだと、アプリ削除後にPinだけ戻って写真が空になることがあります。写真込みで残す場合は、データ書き出しを使う運用です。")
-                    .font(.az(12))
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("iCloud Media") {
-                Button {
-                    copyMediaToICloud()
-                } label: {
-                    Label("この端末の写真・動画をiCloudへ保存", systemImage: "icloud.and.arrow.up")
-                }
-                .disabled(!iCloudAvailable || isWorking)
-
-                Button {
-                    restoreMediaFromICloud()
-                } label: {
-                    Label("iCloudから不足メディアを復元", systemImage: "icloud.and.arrow.down")
-                }
-                .disabled(!iCloudAvailable || isWorking)
-
-                Text("iCloud Driveのmaplist用フォルダーに、MediaStoreの写真・動画・音声ファイルを手動コピーします。今は自動同期ではなく、必要な時にこの画面から保存/復元します。")
-                    .font(.az(12))
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("今後の方針") {
-                Label("公開リスト共有は別系統", systemImage: "square.and.arrow.up")
-                Text("iCloud同期は自分の端末間だけです。他の人に渡すリストは、publish/download用のスナップショットとして扱います。")
-                    .font(.az(12))
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("危険な操作") {
-                Button(role: .destructive) {
-                    confirmation = .deleteLocalMedia
-                } label: {
-                    Label("端末内メディアだけ削除", systemImage: "trash")
-                }
-
-                Button(role: .destructive) {
-                    confirmation = .deleteAllData
-                } label: {
-                    Label("iCloudメタデータを含めて全削除", systemImage: "exclamationmark.triangle")
+            Section("公開リスト") {
+                LabeledContent("合計", value: formattedMegabytes(publicListBytes))
+                if publicVersionedLists.isEmpty {
+                    Text("なし")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(publicVersionedLists, id: \.id) { list in
+                        LabeledContent(list.title, value: "v\(list.publicVersionNumber) / \(formattedMegabytes(estimatedPublicListBytes(list)))")
+                            .lineLimit(1)
+                    }
                 }
             }
         }
@@ -3022,32 +2976,8 @@ struct AccountView: View {
         .task {
             refreshSummaries()
         }
-        .sheet(isPresented: $showShare) {
-            if let exportURL {
-                ActivityView(items: [exportURL])
-            }
-        }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.tochikanList, .json]) { result in
-            importBackup(result)
-        }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") {}
-        }
-        .confirmationDialog(
-            confirmation?.title ?? "",
-            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-            titleVisibility: .visible
-        ) {
-            if let confirmation {
-                Button(confirmation.actionTitle, role: .destructive) {
-                    perform(confirmation)
-                }
-            }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            if let confirmation {
-                Text(confirmation.message)
-            }
         }
     }
 
@@ -3055,112 +2985,80 @@ struct AccountView: View {
         FileManager.default.ubiquityIdentityToken != nil
     }
 
-    private var iCloudStatusText: String {
-        iCloudAvailable ? "iCloud同期を使用できます" : "iCloudにサインインしていません"
+    private var iCloudSyncBinding: Binding<Bool> {
+        Binding(
+            get: { iCloudAvailable && iCloudSyncEnabled },
+            set: { newValue in
+                guard iCloudAvailable else {
+                    iCloudSyncEnabled = false
+                    return
+                }
+                iCloudSyncEnabled = newValue
+                if newValue {
+                    savePrivateBackup()
+                }
+            }
+        )
+    }
+
+    private var localSyncBytes: Int64 {
+        let modelBytes = Int64(max(1, pins.count + places.count + collections.count + publishedLists.count) * 1024)
+        return mediaSummary.totalBytes + modelBytes
+    }
+
+    private var publicVersionedLists: [PublishedList] {
+        publishedLists
+            .filter { $0.publicVersionNumber > 0 }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    private var publicListBytes: Int64 {
+        publicVersionedLists.reduce(0) { $0 + estimatedPublicListBytes($1) }
     }
 
     private func refreshSummaries() {
         mediaSummary = MediaStore.summary()
-        cloudMediaSummary = ICloudMediaSync.cloudSummary()
     }
 
-    private func exportBackup() {
-        do {
-            exportURL = try DataPortability.export(context: context)
-            showShare = true
-        } catch {
-            message = "バックアップを書き出せませんでした"
-        }
-    }
-
-    private func importBackup(_ result: Result<URL, Error>) {
-        guard case .success(let url) = result else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let summary = try DataPortability.import(from: url, context: context)
-            refreshSummaries()
-            message = summary.message
-        } catch {
-            message = "バックアップを読み込めませんでした"
-        }
-    }
-
-    private func copyMediaToICloud() {
+    private func savePrivateBackup() {
         isWorking = true
         Task {
             do {
-                let result = try await Task.detached {
-                    try ICloudMediaSync.copyLocalToCloud()
-                }.value
+                _ = try await CloudKitDataSync.savePrivateBackup(context: context)
                 refreshSummaries()
-                message = "iCloudへ保存しました: \(result.message)"
             } catch {
+                iCloudSyncEnabled = false
                 message = error.localizedDescription
             }
             isWorking = false
         }
     }
 
-    private func restoreMediaFromICloud() {
-        isWorking = true
-        Task {
-            do {
-                let result = try await Task.detached {
-                    try ICloudMediaSync.restoreMissingLocalFiles()
-                }.value
-                refreshSummaries()
-                message = "iCloudから復元しました: \(result.message)"
-            } catch {
-                message = error.localizedDescription
-            }
-            isWorking = false
+    private func estimatedPublicListBytes(_ list: PublishedList) -> Int64 {
+        var bytes = list.title.utf8.count
+        bytes += list.summary.utf8.count
+        bytes += list.theme.utf8.count
+        bytes += list.emoji.utf8.count
+        bytes += list.colorHex.utf8.count
+        bytes += list.creatorDisplayName.utf8.count
+        bytes += list.creatorHandle.utf8.count
+        for spot in list.activeSpots {
+            bytes += spot.name.utf8.count
+            bytes += spot.publicNote.utf8.count
+            bytes += (spot.category?.rawValue.utf8.count ?? 0)
+            bytes += (spot.mapItemIdentifier?.utf8.count ?? 0)
+            bytes += (spot.pointOfInterestCategory?.utf8.count ?? 0)
+            bytes += 96
         }
+        return Int64(max(bytes, 1))
     }
 
-    private func perform(_ confirmation: DataManagementConfirmation) {
-        switch confirmation {
-        case .deleteLocalMedia:
-            MediaStore.deleteAll()
-            refreshSummaries()
-            message = "端末内メディアを削除しました"
-        case .deleteAllData:
-            let deleted = StartupDataReset.deleteAll(context: context)
-            MediaStore.deleteAll()
-            refreshSummaries()
-            message = "全データを削除しました: \(deleted)件"
+    private func formattedMegabytes(_ bytes: Int64) -> String {
+        guard bytes > 0 else { return "0 MB" }
+        let megabytes = Double(bytes) / 1_048_576
+        if megabytes < 0.01 {
+            return "0.01 MB"
         }
-    }
-}
-
-private enum DataManagementConfirmation {
-    case deleteLocalMedia
-    case deleteAllData
-
-    var title: String {
-        switch self {
-        case .deleteLocalMedia:
-            "端末内メディアを削除しますか?"
-        case .deleteAllData:
-            "すべてのデータを削除しますか?"
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .deleteLocalMedia:
-            "写真・動画・音声ファイルだけをこの端末から削除します。Pinやリストのメタデータは残ります。"
-        case .deleteAllData:
-            "Pin、Place、リスト、写真情報、端末内メディアを削除します。iCloud同期中の場合、この削除はiCloud側にも反映されます。"
-        }
-    }
-
-    var actionTitle: String {
-        switch self {
-        case .deleteLocalMedia:
-            "メディアを削除"
-        case .deleteAllData:
-            "すべて削除"
-        }
+        return String(format: "%.2f MB", megabytes)
     }
 }

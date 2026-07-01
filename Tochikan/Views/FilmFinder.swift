@@ -41,8 +41,10 @@ struct ViewfinderAspectPreferenceKey: PreferenceKey {
 }
 
 enum VisitPhotoLayout {
-    /// 添付イメージの切手/商品画像に近い、少し縦長の幅÷高さ。
-    static let photoAspectRatio: CGFloat = 0.86
+    /// 一旦チェキSQUARE寄りの正方形で統一する。保存時のクロップもこの値を基準にする。
+    static let photoAspectRatio: CGFloat = 1
+    /// instax SQUARE の紙全体に近い幅÷高さ。写真は正方形、下余白に情報を置く。
+    static let paperAspectRatio: CGFloat = 72.0 / 86.0
 }
 
 // MARK: - ファインダー映像(プレビュー + フィルム/ディザ/ASCIIオーバーレイ)

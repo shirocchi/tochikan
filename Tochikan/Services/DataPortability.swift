@@ -387,6 +387,9 @@ enum DataPortability {
             list.isOfficial = dto.isOfficial ?? false
             list.publicationState = dto.publicationState
             list.publishedAt = dto.publishedAt
+            list.publicRecordName = dto.publicRecordName
+            list.currentPublicVersionRecordName = dto.currentPublicVersionRecordName
+            list.publicVersionNumber = dto.publicVersionNumber ?? 0
             context.insert(list)
             publishedListById[list.id] = list
             summary.publishedLists += 1
@@ -513,6 +516,9 @@ enum DataPortability {
             isOfficial: list.isOfficial,
             publicationState: ListPublicationState.published.rawValue,
             publishedAt: list.publishedAt ?? Date(),
+            publicRecordName: includePrivateSource ? list.publicRecordName : nil,
+            currentPublicVersionRecordName: list.currentPublicVersionRecordName,
+            publicVersionNumber: list.publicVersionNumber,
             spots: list.activeSpots.map { spot in
                 PublishedSpotDTO(
                     id: spot.id,

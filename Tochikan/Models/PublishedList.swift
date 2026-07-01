@@ -30,6 +30,9 @@ final class PublishedList {
     var isOfficial: Bool = false
     var publicationState: String = ListPublicationState.draft.rawValue
     var publishedAt: Date?
+    var publicRecordName: String?
+    var currentPublicVersionRecordName: String?
+    var publicVersionNumber: Int = 0
 
     @Relationship(deleteRule: .cascade, inverse: \PublishedSpot.list)
     var spots: [PublishedSpot]? = []
