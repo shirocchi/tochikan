@@ -45,41 +45,43 @@ struct ListCheckInRootView: View {
     private static let fallbackCenter = CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125)
 
     var body: some View {
-        TabView(selection: tabSelection) {
-            NavigationStack {
-                ListCheckInHomeView(
-                    selectedTab: $selectedTab,
-                    onPhotoCheckIn: { beginPhotoCheckIn(startsFinderOpen: true) }
-                )
+        ZStack {
+            tabLayer(.home) {
+                NavigationStack {
+                    ListCheckInHomeView(
+                        selectedTab: homeSelectedTab,
+                        onPhotoCheckIn: { beginPhotoCheckIn(startsFinderOpen: true) }
+                    )
+                }
             }
-            .tabItem { tabIcon(.home) }
-            .tag(ListCheckInTab.home)
 
-            NavigationStack {
-                ListRunLibraryView()
+            tabLayer(.active) {
+                NavigationStack {
+                    ListRunLibraryView()
+                }
             }
-            .tabItem { tabIcon(.active) }
-            .tag(ListCheckInTab.active)
 
-            NavigationStack {
-                MapScreen()
-                    .navigationTitle("地図")
-                    .navigationBarTitleDisplayMode(.inline)
+            tabLayer(.map) {
+                NavigationStack {
+                    MapScreen()
+                        .navigationTitle("地図")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
             }
-            .tabItem { tabIcon(.map) }
-            .tag(ListCheckInTab.map)
 
-            NavigationStack {
-                ListCheckInHistoryView()
+            tabLayer(.history) {
+                NavigationStack {
+                    ListCheckInHistoryView()
+                }
             }
-            .tabItem { tabIcon(.history) }
-            .tag(ListCheckInTab.history)
-
-            Color.clear
-                .tabItem { tabIcon(.capture) }
-                .tag(ListCheckInTab.capture)
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay(alignment: .bottom) {
+            FloatingNavigationControls(items: listNavigationItems,
+                                       selected: selectedTab,
+                                       action: ListCheckInTab.capture) { tab in
+                selectTab(tab)
+            }
+        }
         .fullScreenCover(item: $formMode) { mode in
             PinFormView(mode: mode, startsFinderOpen: formStartsFinderOpen) {
                 dismissPhotoCheckIn()
@@ -95,7 +97,6 @@ struct ListCheckInRootView: View {
         .onChange(of: router.captureRequested) { _, requested in
             guard requested else { return }
             tabBeforeCapture = .home
-            selectedTab = .capture
             beginPhotoCheckIn(startsFinderOpen: true)
             router.captureRequested = false
         }
@@ -109,24 +110,45 @@ struct ListCheckInRootView: View {
         }
     }
 
-    private func tabIcon(_ tab: ListCheckInTab) -> some View {
-        Image(systemName: tab.systemImage)
-            .accessibilityLabel(tab.title)
+    @ViewBuilder
+    private func tabLayer<Content: View>(_ tab: ListCheckInTab, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .opacity(selectedTab == tab ? 1 : 0)
+            .allowsHitTesting(selectedTab == tab)
+            .accessibilityHidden(selectedTab != tab)
+            .zIndex(selectedTab == tab ? 1 : 0)
     }
 
-    private var tabSelection: Binding<ListCheckInTab> {
+    private var homeSelectedTab: Binding<ListCheckInTab> {
         Binding(
             get: { selectedTab },
-            set: { newValue in
-                guard newValue == .capture else {
-                    selectedTab = newValue
-                    return
-                }
-                tabBeforeCapture = selectedTab
-                selectedTab = .capture
-                beginPhotoCheckIn(startsFinderOpen: true)
-            }
+            set: { selectTab($0) }
         )
+    }
+
+    private var listNavigationItems: [BottomNavigationItem<ListCheckInTab>] {
+        [
+            BottomNavigationItem(id: .home, title: ListCheckInTab.home.title, systemImage: ListCheckInTab.home.systemImage),
+            BottomNavigationItem(id: .active, title: ListCheckInTab.active.title, systemImage: ListCheckInTab.active.systemImage),
+            BottomNavigationItem(id: .capture, title: ListCheckInTab.capture.title, systemImage: ListCheckInTab.capture.systemImage, isAction: true),
+            BottomNavigationItem(id: .map, title: ListCheckInTab.map.title, systemImage: ListCheckInTab.map.systemImage),
+            BottomNavigationItem(id: .history, title: ListCheckInTab.history.title, systemImage: ListCheckInTab.history.systemImage)
+        ]
+    }
+
+    private func selectTab(_ tab: ListCheckInTab) {
+        guard tab == .capture else {
+            showTab(tab)
+            return
+        }
+
+        tabBeforeCapture = selectedTab
+        beginPhotoCheckIn(startsFinderOpen: true)
+    }
+
+    private func showTab(_ tab: ListCheckInTab) {
+        guard tab != .capture else { return }
+        selectedTab = tab
     }
 
     private var currentCoordinate: CLLocationCoordinate2D {
@@ -140,7 +162,7 @@ struct ListCheckInRootView: View {
 
     private func dismissPhotoCheckIn() {
         formMode = nil
-        selectedTab = tabBeforeCapture
+        showTab(tabBeforeCapture)
     }
 
     private func importSharedList(from url: URL) {
@@ -149,10 +171,10 @@ struct ListCheckInRootView: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let summary = try DataPortability.import(from: url, context: context)
-            selectedTab = .home
+            showTab(.home)
             router.message = summary.message
         } catch {
-            selectedTab = .home
+            showTab(.home)
             router.message = "リストを読み込めませんでした"
         }
     }

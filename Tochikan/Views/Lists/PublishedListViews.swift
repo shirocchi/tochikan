@@ -1785,11 +1785,12 @@ struct ListHeroDetailPage: View {
         HStack {
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.az(24, .bold))
-                    .foregroundStyle(.black)
+                    .font(.az(24))
+                    .foregroundStyle(.primary)
                     .frame(width: 48, height: 48)
-                    .background(.white, in: Circle())
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("閉じる")
 
             Spacer()
@@ -1797,10 +1798,12 @@ struct ListHeroDetailPage: View {
             HStack(spacing: 18) {
                 Button(action: onPrimary) {
                     Image(systemName: item.stateSystemImage)
-                        .font(.az(26, .bold))
-                        .foregroundStyle(.black)
+                        .font(.az(24))
+                        .foregroundStyle(.primary)
                         .frame(width: 42, height: 48)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(item.stateText)
 
                 Menu {
@@ -1815,14 +1818,13 @@ struct ListHeroDetailPage: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.az(22, .bold))
-                        .foregroundStyle(.black)
+                        .font(.az(22))
+                        .foregroundStyle(.primary)
                         .frame(width: 42, height: 48)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("その他")
             }
-            .padding(.horizontal, 17)
-            .background(.white, in: Capsule())
         }
         .background {
             GeometryReader { geometry in
@@ -2095,11 +2097,12 @@ struct PublishedListHeroDetailPage: View {
         HStack {
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.az(19, .bold))
+                    .font(.az(19))
                     .foregroundStyle(.primary)
                     .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
             }
-            .bookGlassBackground(cornerRadius: 24)
+            .buttonStyle(.plain)
             .accessibilityLabel("閉じる")
 
             Spacer()
@@ -2107,10 +2110,12 @@ struct PublishedListHeroDetailPage: View {
             HStack(spacing: 10) {
                 Button(action: onPrimary) {
                     Image(systemName: "plus")
-                        .font(.az(21, .bold))
+                        .font(.az(21))
                         .foregroundStyle(.primary)
                         .frame(width: 44, height: 48)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(membership.state.primaryActionTitle)
 
                 Menu {
@@ -2127,14 +2132,13 @@ struct PublishedListHeroDetailPage: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.az(20, .bold))
+                        .font(.az(20))
                         .foregroundStyle(.primary)
                         .frame(width: 44, height: 48)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("その他")
             }
-            .padding(.horizontal, 8)
-            .bookGlassBackground(cornerRadius: 24)
         }
     }
 

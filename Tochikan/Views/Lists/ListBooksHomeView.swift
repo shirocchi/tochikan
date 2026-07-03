@@ -529,13 +529,17 @@ private struct ListBooksDetailOverlay: View {
                             config: $config,
                             isScrolled: { scrolled in
                                 guard config.activeID == item.id || config.selectedItem?.id == item.id else { return }
-                                isAnyCardScrolled = scrolled
+                                if isAnyCardScrolled != scrolled {
+                                    isAnyCardScrolled = scrolled
+                                }
                             },
                             pullChanged: { pullDistance in
                                 guard config.activeID == item.id || config.selectedItem?.id == item.id else { return }
                                 activePullDistance = pullDistance
                             },
-                            onClose: close
+                            onClose: { isPullClose in
+                                close(keepsPullDistanceDuringAnimation: isPullClose)
+                            }
                         )
                         .frame(width: geometry.size.width - (parentPadding * 2))
                         .id(item.id)
@@ -548,13 +552,21 @@ private struct ListBooksDetailOverlay: View {
             .safeAreaPadding(.horizontal, parentPadding)
             .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition($config.scrollPosition)
-            .scrollDisabled(isAnyCardScrolled || progress < 0.98)
+            .scrollDisabled(progress < 0.98 || isAnyCardScrolled)
             .scrollIndicators(.hidden)
         }
         .onChange(of: config.scrollPosition.viewID(type: String.self)) { _, newValue in
+            isAnyCardScrolled = false
+            activePullDistance = 0
             config.activeID = newValue
             if let newValue, let item = config.detailItems.first(where: { $0.id == newValue }) {
                 config.selectedItem = item
+            }
+        }
+        .onChange(of: config.showDetailView) { _, newValue in
+            if newValue {
+                isAnyCardScrolled = false
+                activePullDistance = 0
             }
         }
         .task {
@@ -565,7 +577,11 @@ private struct ListBooksDetailOverlay: View {
         }
     }
 
-    private func close() {
+    private func close(keepsPullDistanceDuringAnimation: Bool = false) {
+        isAnyCardScrolled = false
+        if !keepsPullDistanceDuringAnimation {
+            activePullDistance = 0
+        }
         withAnimation(.spring(duration: 0.30, bounce: 0.22), completionCriteria: .removed) {
             config.openProgress = 0
             config.showDetailView = false
@@ -587,7 +603,7 @@ private struct ListBooksDetailCard: View {
     @Binding var config: ListBooksHeroConfig
     let isScrolled: (Bool) -> Void
     let pullChanged: (CGFloat) -> Void
-    let onClose: () -> Void
+    let onClose: (_ isPullClose: Bool) -> Void
 
     @State private var scrollProperties: ScrollGeometry = .init(
         contentOffset: .zero,
@@ -599,60 +615,72 @@ private struct ListBooksDetailCard: View {
     @State private var isPageScrolled = false
     @State private var isClosingFromPull = false
     @State private var closingPullOffset: CGFloat = 0
-    @State private var isDragGestureActive = false
-    @State private var isPullGestureActive = false
-    @State private var pullGestureStartedAtTop = false
-    @State private var livePullOffset: CGFloat = 0
+    @State private var currentPullDistance: CGFloat = 0
 
     var body: some View {
         let progress = config.openProgress
         let motionProgress = ListBooksHeroMetrics.travelProgress(progress)
         let revealProgress = ListBooksHeroMetrics.cardRevealProgress(progress)
         let transform = cardTransform(progress: motionProgress)
-        let cardPullOffset = isClosingFromPull ? closingPullOffset * progress : livePullOffset
-        let scrollPullCompensation = (isPullGestureActive || isClosingFromPull) ? -pullDownOffset : 0
+        let cardPullOffset = isClosingFromPull ? closingPullOffset * progress : 0
 
-        ScrollView(.vertical) {
-            ZStack(alignment: .top) {
-                cardScene(revealProgress: revealProgress)
-                    .frame(width: cardSurfaceWidth, alignment: .top)
+        Group {
+            if isClosingFromPull {
+                cardContent(revealProgress: revealProgress)
+            } else {
+                ScrollView(.vertical) {
+                    cardContent(revealProgress: revealProgress)
+                }
+                .scrollPosition($scrollPosition)
+                .scrollClipDisabled()
+                .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, newValue in
+                    scrollProperties = newValue
+                    let offsetY = newValue.listBooksOffsetY
+                    let rawPullDistance = max(-offsetY, 0)
+
+                    let pageScrolled = offsetY > ListBooksHeroMetrics.horizontalPagingLockOffset
+                    if isPageScrolled != pageScrolled {
+                        isPageScrolled = pageScrolled
+                    }
+                    isScrolled(pageScrolled)
+
+                    currentPullDistance = rawPullDistance
+                    pullChanged(rawPullDistance)
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(ListBooksDetailScrollEnd())
+                .onScrollPhaseChange { oldPhase, newPhase, context in
+                    if oldPhase.isListBooksUserInteraction && !newPhase.isListBooksUserInteraction {
+                        let releasePullDistance = max(-context.geometry.listBooksOffsetY, 0)
+                        settlePullDistance(releasePullDistance)
+                    } else if oldPhase != .idle && newPhase == .idle {
+                        resetPullTracking()
+                    }
+                }
             }
-            .frame(width: baseCardWidth, alignment: .center)
-            .offset(y: scrollPullCompensation)
         }
-        .scrollPosition($scrollPosition)
-        .scrollDisabled(isClosingFromPull || isPullGestureActive)
-        .scrollClipDisabled()
         .scaleEffect(x: transform.scaleX, y: transform.scaleY, anchor: .topLeading)
         .offset(x: transform.offset.width, y: transform.offset.height + cardPullOffset)
         .opacity(transform.hasSourceFrame || progress > 0.55 ? 1 : 0)
-        .simultaneousGesture(pullToCloseGesture)
-        .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, newValue in
-            scrollProperties = newValue
-            let offsetY = newValue.listBooksOffsetY
-            let rawPullDistance = max(-offsetY, 0)
-            isPageScrolled = newValue.contentOffset.y > 1
-            if !isPullGestureActive {
-                pullChanged(rawPullDistance)
-            }
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(ListBooksDetailScrollEnd())
-        .onChange(of: isPageScrolled) { _, newValue in
-            isScrolled(newValue)
-        }
         .onChange(of: config.showDetailView) { _, newValue in
             if newValue {
                 isClosingFromPull = false
                 closingPullOffset = 0
-                livePullOffset = 0
-                isDragGestureActive = false
-                isPullGestureActive = false
-                pullGestureStartedAtTop = false
+                currentPullDistance = 0
+                isPageScrolled = false
+                isScrolled(false)
             } else {
                 pullChanged(0)
             }
         }
+    }
+
+    private func cardContent(revealProgress: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            cardScene(revealProgress: revealProgress)
+                .frame(width: cardSurfaceWidth, alignment: .top)
+        }
+        .frame(width: baseCardWidth, alignment: .center)
     }
 
     private func cardScene(revealProgress: CGFloat) -> some View {
@@ -676,59 +704,40 @@ private struct ListBooksDetailCard: View {
     }
 
     private func closeFromPull(rawPullDistance: CGFloat) {
-        isClosingFromPull = true
-        closingPullOffset = rawPullDistance
-        onClose()
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isClosingFromPull = true
+            closingPullOffset = rawPullDistance
+            currentPullDistance = 0
+            pullChanged(rawPullDistance)
+        }
+
+        Task { @MainActor in
+            await Task.yield()
+            onClose(true)
+        }
     }
 
-    private var pullToCloseGesture: some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .onChanged { value in
-                if !isDragGestureActive {
-                    isDragGestureActive = true
-                    pullGestureStartedAtTop = canStartPullGesture
-                }
+    private func settlePullDistance(_ releasePullDistance: CGFloat) {
+        guard !isClosingFromPull else { return }
+        guard config.showDetailView else { return }
+        guard config.activeID == item.id || config.selectedItem?.id == item.id else { return }
 
-                guard isVerticalPull(value.translation) else { return }
-                let distance = max(value.translation.height, 0)
-                guard pullGestureStartedAtTop else { return }
-                guard distance > 0 else {
-                    isPullGestureActive = false
-                    livePullOffset = 0
-                    pullChanged(0)
-                    return
-                }
-                isPullGestureActive = true
-                livePullOffset = distance
-                pullChanged(distance)
-            }
-            .onEnded { value in
-                let distance = pullGestureStartedAtTop ? max(value.translation.height, 0) : 0
-                isDragGestureActive = false
-                isPullGestureActive = false
-                pullGestureStartedAtTop = false
+        let pullDistance = max(currentPullDistance, releasePullDistance)
+        currentPullDistance = 0
 
-                if shouldCloseByPull(rawPullDistance: distance) {
-                    livePullOffset = 0
-                    closeFromPull(rawPullDistance: distance)
-                } else {
-                    withAnimation(.spring(duration: 0.22, bounce: 0.18)) {
-                        livePullOffset = 0
-                        pullChanged(0)
-                    }
-                }
-            }
+        if shouldCloseByPull(rawPullDistance: pullDistance) {
+            closeFromPull(rawPullDistance: pullDistance)
+        } else {
+            pullChanged(0)
+        }
     }
 
-    private var canStartPullGesture: Bool {
-        guard !isClosingFromPull else { return false }
-        guard config.showDetailView else { return false }
-        guard config.activeID == item.id || config.selectedItem?.id == item.id else { return false }
-        return scrollProperties.listBooksOffsetY <= 1
-    }
-
-    private func isVerticalPull(_ translation: CGSize) -> Bool {
-        translation.height > 0 && translation.height > abs(translation.width) * 1.2
+    private func resetPullTracking() {
+        guard !isClosingFromPull else { return }
+        currentPullDistance = 0
+        pullChanged(0)
     }
 
     private var baseCardWidth: CGFloat {
@@ -830,29 +839,42 @@ private struct ListBooksDetailCard: View {
     private var cardControls: some View {
         HStack(spacing: 10) {
             Button {
-                onClose()
+                onClose(false)
             } label: {
-                Image(systemName: "xmark.circle.fill")
+                Image(systemName: "xmark")
+                    .font(.az(24))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("閉じる")
 
             Spacer()
 
             HStack(spacing: 18) {
                 Button {} label: {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: "checkmark")
+                        .font(.az(24))
+                        .foregroundStyle(.white)
+                        .frame(width: 42, height: 48)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("完了")
 
                 Button {} label: {
-                    Image(systemName: "ellipsis.circle.fill")
+                    Image(systemName: "ellipsis")
+                        .font(.az(22))
+                        .foregroundStyle(.white)
+                        .frame(width: 42, height: 48)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("その他")
             }
         }
         .buttonStyle(.plain)
-        .font(.az(34, .semibold))
-        .foregroundStyle(.white, .white.tertiary)
         .frame(height: ListBooksHeroMetrics.fixedHeaderHeight)
         .offset(y: controlsOffsetY)
         .allowsHitTesting(config.openProgress > 0.96)
@@ -1307,6 +1329,7 @@ private struct ListBooksHeroConfig {
 
 private enum ListBooksHeroMetrics {
     static let fixedHeaderHeight: CGFloat = 52
+    static let horizontalPagingLockOffset: CGFloat = 72
     static let shelfCoverSize = CGSize(width: 166, height: 226)
 
     static func detailCoverSize(for size: CGSize) -> CGSize {
@@ -1463,5 +1486,11 @@ private extension ScrollGeometry {
     var listBooksWidthExpansionProgress: CGFloat {
         let expansionDistance = max(contentInsets.top, 64)
         return max(min(listBooksOffsetY / expansionDistance, 1), 0)
+    }
+}
+
+private extension ScrollPhase {
+    var isListBooksUserInteraction: Bool {
+        self == .tracking || self == .interacting
     }
 }

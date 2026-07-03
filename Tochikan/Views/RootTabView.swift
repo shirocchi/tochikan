@@ -16,8 +16,7 @@ struct RootTabView: View {
     @State private var selectedTab: AppTab = .map
     /// 「＋」を押す直前に居たタブ。フォームを閉じたらここへ戻す。
     @State private var tabBeforeCapture: AppTab = .map
-    // チェックインフォームは TabView 直下で持つ。「＋」押下で即提示し、
-    // タブ遷移を介さない。
+    // チェックインフォームは下ナビの中央アクションから即提示し、タブ遷移を介さない。
     @State private var formMode: PinFormMode?
     @State private var preferredCheckInPlaceId: UUID?
     @State private var formStartsFinderOpen = false
@@ -26,35 +25,36 @@ struct RootTabView: View {
     private static let fallbackCenter = CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125)
 
     var body: some View {
-        TabView(selection: tabSelection) {
-            MapScreen()
-                .tabItem { tabIcon(.map) }
-                .tag(AppTab.map)
-
-            NavigationStack {
-                ListBooksHomeView()
+        ZStack {
+            tabLayer(.map) {
+                MapScreen()
             }
-            .tabItem { tabIcon(.lists) }
-            .tag(AppTab.lists)
 
-            // 中央の「＋」タブ。中身は出さず、下のフォームが即座に全画面で覆う。
-            Color.clear
-                .tabItem { tabIcon(.capture) }
-                .tag(AppTab.capture)
-
-            NavigationStack {
-                RecordsHomeView()
+            tabLayer(.lists) {
+                NavigationStack {
+                    ListBooksHomeView()
+                }
             }
-            .tabItem { tabIcon(.records) }
-            .tag(AppTab.records)
 
-            NavigationStack {
-                ProfileHomeView()
+            tabLayer(.records) {
+                NavigationStack {
+                    RecordsHomeView()
+                }
             }
-            .tabItem { tabIcon(.profile) }
-            .tag(AppTab.profile)
+
+            tabLayer(.profile) {
+                NavigationStack {
+                    ProfileHomeView()
+                }
+            }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay(alignment: .bottom) {
+            FloatingNavigationControls(items: rootNavigationItems,
+                                       selected: selectedTab,
+                                       action: AppTab.capture) { tab in
+                selectTab(tab)
+            }
+        }
         .fullScreenCover(item: $formMode) { mode in
             PinFormView(mode: mode,
                         startsFinderOpen: formStartsFinderOpen) {
@@ -90,25 +90,41 @@ struct RootTabView: View {
         }
     }
 
-    /// 「＋」が選ばれたら、その瞬間にチェックインフォームを全画面で被せる。
-    /// 選択自体は許可する(ネイティブタブバーと戦わない=ちらつかない)が、
-    /// フォームが即座に覆うので「＋の空ページ」は見えない。
-    private var tabSelection: Binding<AppTab> {
-        Binding(
-            get: { selectedTab },
-            set: { newValue in
-                guard newValue == .capture else {
-                    selectedTab = newValue
-                    return
-                }
-                tabBeforeCapture = selectedTab          // 戻り先を記憶
-                selectedTab = .capture
-                preferredCheckInPlaceId = nil
-                formStartsFinderOpen = true
-                formMode = .new(latitude: currentCoordinate.latitude,
-                                longitude: currentCoordinate.longitude)
-            }
-        )
+    @ViewBuilder
+    private func tabLayer<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .opacity(selectedTab == tab ? 1 : 0)
+            .allowsHitTesting(selectedTab == tab)
+            .accessibilityHidden(selectedTab != tab)
+            .zIndex(selectedTab == tab ? 1 : 0)
+    }
+
+    private var rootNavigationItems: [BottomNavigationItem<AppTab>] {
+        [
+            BottomNavigationItem(id: .map, title: AppTab.map.title, systemImage: AppTab.map.systemImage),
+            BottomNavigationItem(id: .lists, title: AppTab.lists.title, systemImage: AppTab.lists.systemImage),
+            BottomNavigationItem(id: .capture, title: AppTab.capture.title, systemImage: AppTab.capture.systemImage, isAction: true),
+            BottomNavigationItem(id: .records, title: AppTab.records.title, systemImage: AppTab.records.systemImage),
+            BottomNavigationItem(id: .profile, title: AppTab.profile.title, systemImage: AppTab.profile.systemImage)
+        ]
+    }
+
+    private func selectTab(_ tab: AppTab) {
+        guard tab == .capture else {
+            showTab(tab)
+            return
+        }
+
+        tabBeforeCapture = selectedTab
+        preferredCheckInPlaceId = nil
+        formStartsFinderOpen = true
+        formMode = .new(latitude: currentCoordinate.latitude,
+                        longitude: currentCoordinate.longitude)
+    }
+
+    private func showTab(_ tab: AppTab) {
+        guard tab != .capture else { return }
+        selectedTab = tab
     }
 
     /// Live Activity / ウィジェットの「撮る」: finder を開いて開始。閉じたら地図へ。
@@ -116,7 +132,6 @@ struct RootTabView: View {
         guard router.captureRequested else { return }
         preferredCheckInPlaceId = router.checkInPlaceId
         tabBeforeCapture = .map
-        selectedTab = .capture
         formStartsFinderOpen = true
         formMode = .new(latitude: currentCoordinate.latitude,
                         longitude: currentCoordinate.longitude)
@@ -130,10 +145,10 @@ struct RootTabView: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let summary = try DataPortability.import(from: url, context: context)
-            selectedTab = .lists
+            showTab(.lists)
             router.message = summary.message
         } catch {
-            selectedTab = .lists
+            showTab(.lists)
             router.message = "リストを読み込めませんでした"
         }
     }
@@ -142,7 +157,7 @@ struct RootTabView: View {
         formMode = nil
         preferredCheckInPlaceId = nil
         formStartsFinderOpen = false
-        selectedTab = tabBeforeCapture          // 元いたタブへ戻す
+        showTab(tabBeforeCapture)          // 元いたタブへ戻す
         softDeleteEmptyPlaces()
     }
 
@@ -162,12 +177,6 @@ struct RootTabView: View {
 
     private var currentCoordinate: CLLocationCoordinate2D {
         locationManager.currentLocation?.coordinate ?? Self.fallbackCenter
-    }
-
-    /// 下部は純正 TabView のまま、表示はアイコンだけにする。
-    private func tabIcon(_ tab: AppTab) -> some View {
-        Image(systemName: tab.systemImage)
-            .accessibilityLabel(tab.title)
     }
 }
 

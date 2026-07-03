@@ -72,7 +72,9 @@ struct PlaceView: View {
                         Button("リストに追加・管理", systemImage: "list.bullet.rectangle") { showingCollectionSheet = true }
                         Button("編集", systemImage: "pencil") { beginEditing(place) }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
+                            .font(.az(13))
+                            .foregroundStyle(.primary)
                     }
                 }
             }
