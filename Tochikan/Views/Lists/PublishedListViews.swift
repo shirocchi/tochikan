@@ -13,36 +13,6 @@ private func progressSummary(for list: PublishedList, run: ListRun?) -> (checked
     return (run.checkedInSpotIds.intersection(activeIds).count, total)
 }
 
-struct ListHeroShelfItem: Identifiable {
-    enum Source {
-        case published(PublishedList)
-        case collection(UserCollection)
-    }
-
-    let id: UUID
-    let source: Source
-    let title: String
-    let subtitle: String
-    let colorHex: String
-    let emoji: String
-    let stateText: String
-    let stateSystemImage: String
-    let progressText: String
-    let footer: String
-    let metadataText: String
-    let checkedCount: Int
-    let totalCount: Int
-    let spots: [ListHeroSpotSummary]
-}
-
-struct ListHeroSpotSummary: Identifiable {
-    let id: UUID
-    let name: String
-    let note: String
-    let category: PinCategory?
-    let checkedIn: Bool
-}
-
 struct PublishedListLibraryView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<PublishedList> { $0.deletedAt == nil },
@@ -328,90 +298,6 @@ struct PublishedListLibraryView: View {
     }
 }
 
-private struct ListDiscoveryCard: View {
-    let emoji: String
-    let title: String
-    let summary: String
-    let creatorName: String
-    let creatorHandle: String
-    let colorHex: String
-    let spotCount: Int
-    let state: PublishedListUserState
-    let isOfficial: Bool
-    let onOpen: () -> Void
-    let onPrimary: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        Text(emoji)
-                            .font(.az(30))
-                            .frame(width: 48, height: 48)
-                            .background(Color(hex: colorHex).opacity(0.18), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Spacer()
-                        if state != .notAdded {
-                            Image(systemName: state.systemImage)
-                                .font(.az(14, .bold))
-                                .foregroundStyle(state == .completed ? .green : .white)
-                                .frame(width: 28, height: 28)
-                                .background(state == .completed ? Color.green.opacity(0.14) : Color(hex: colorHex), in: Circle())
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(title)
-                            .font(.az(15, .bold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-                        Text(summary)
-                            .font(.az(12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Text(isOfficial ? "公式" : "ユーザー")
-                                .font(.az(10, .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(isOfficial ? .black : Color(hex: colorHex), in: Capsule())
-                            Label("\(spotCount)", systemImage: "mappin")
-                        }
-                        .font(.az(11))
-                        .foregroundStyle(.secondary)
-
-                        Text(creatorHandle.isEmpty ? creatorName : "\(creatorName) \(creatorHandle)")
-                            .font(.az(11))
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-
-            Button(action: onPrimary) {
-                Label(state.primaryActionTitle, systemImage: state.systemImage)
-                    .font(.az(12, .bold))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .padding(12)
-        .frame(minHeight: 220, alignment: .top)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color(hex: colorHex).opacity(0.22), lineWidth: 1)
-        )
-    }
-}
-
 private struct ListCoverCard: View {
     let emoji: String
     let title: String
@@ -502,43 +388,6 @@ private struct ListCoverCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title)、\(state.label)、\(progressText)")
-    }
-}
-
-private struct PublishedListRow: View {
-    let list: PublishedList
-    var state: PublishedListUserState = .notAdded
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(list.emoji)
-                .font(.az(24))
-                .frame(width: 34, height: 34)
-                .background(Color(hex: list.colorHex).opacity(0.16), in: Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(list.title)
-                    .font(.az(15, .bold))
-                if !list.summary.isEmpty {
-                    Text(list.summary)
-                        .font(.az(12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 8) {
-                    Label("\(list.activeSpots.count)", systemImage: "mappin")
-                    if let average = list.averageRating {
-                        Label(String(format: "%.1f", average), systemImage: "star.fill")
-                    }
-                    if state != .notAdded {
-                        Label(state.label, systemImage: state.systemImage)
-                    }
-                }
-                .font(.az(11))
-                .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.vertical, 4)
     }
 }
 
@@ -706,303 +555,6 @@ private struct PublishedSpotCard: View {
     }
 }
 
-struct SavedPublishedListLibraryView: View {
-    @Environment(\.modelContext) private var context
-    @Query(filter: #Predicate<SavedPublishedList> { $0.deletedAt == nil },
-           sort: \SavedPublishedList.updatedAt, order: .reverse)
-    private var savedLists: [SavedPublishedList]
-    @Query(filter: #Predicate<PublishedList> { $0.deletedAt == nil },
-           sort: \PublishedList.updatedAt, order: .reverse)
-    private var lists: [PublishedList]
-    @Query(filter: #Predicate<ListRun> { $0.deletedAt == nil },
-           sort: \ListRun.updatedAt, order: .reverse)
-    private var runs: [ListRun]
-    @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
-           sort: \Pin.createdAt, order: .reverse)
-    private var pins: [Pin]
-    @State private var listDestination: ListDestination?
-    @Namespace private var coverTransitionNamespace
-
-    private struct ListDestination: Hashable, Identifiable {
-        let id: UUID
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                if !addedLists.isEmpty {
-                    listShelf(title: "行きたい", subtitle: "地図に出して歩けるリスト") {
-                        ForEach(addedLists) { list in
-                            coverButton(for: list)
-                        }
-                    }
-                }
-
-                if !completedLists.isEmpty {
-                    listShelf(title: "完了", subtitle: "行った場所として残ったリスト") {
-                        ForEach(completedLists) { list in
-                            coverButton(for: list)
-                        }
-                    }
-                }
-
-                if !missingSavedLists.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("読み込めないリスト")
-                            .font(.az(22, .bold))
-                            .padding(.horizontal, 20)
-                        LazyVStack(spacing: 10) {
-                            ForEach(missingSavedLists) { saved in
-                                MissingSavedListCard(saved: saved) {
-                                    unsave(saved)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                    }
-                }
-
-                if addedLists.isEmpty && completedLists.isEmpty && missingSavedLists.isEmpty {
-                    ContentUnavailableView("追加したリストがありません", systemImage: "checkmark.circle")
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
-                }
-            }
-            .padding(.vertical, 18)
-        }
-        .background(Color(.systemBackground))
-        .navigationTitle("マイリスト")
-        .navigationDestination(item: $listDestination) { destination in
-            PublishedListDetailView(listId: destination.id)
-                .navigationTransition(.zoom(sourceID: destination.id, in: coverTransitionNamespace))
-        }
-        .navigationDestination(item: $runDestination) { destination in
-            PublishedListRunView(runId: destination.id)
-        }
-    }
-
-    @State private var runDestination: RunDestination?
-
-    private struct RunDestination: Hashable, Identifiable {
-        let id: UUID
-    }
-
-    private var myLists: [PublishedList] {
-        var result: [PublishedList] = []
-        for saved in savedLists {
-            guard let list = list(for: saved), !result.contains(where: { $0.id == list.id }) else { continue }
-            result.append(list)
-        }
-        for run in runs {
-            guard let list = run.list, !result.contains(where: { $0.id == list.id }) else { continue }
-            result.append(list)
-        }
-        return result
-    }
-
-    private var addedLists: [PublishedList] {
-        myLists.filter { userState(for: $0) == .added }
-    }
-
-    private var completedLists: [PublishedList] {
-        myLists.filter { userState(for: $0) == .completed }
-    }
-
-    private var missingSavedLists: [SavedPublishedList] {
-        savedLists.filter { list(for: $0) == nil }
-    }
-
-    private func list(for saved: SavedPublishedList) -> PublishedList? {
-        guard let listId = saved.listId else { return nil }
-        return lists.first { $0.id == listId }
-    }
-
-    private func userState(for list: PublishedList) -> PublishedListUserState {
-        list.membership(savedLists: savedLists, runs: runs).state
-    }
-
-    private func displayCreatorName(for list: PublishedList) -> String {
-        if !list.creatorDisplayName.isEmpty { return list.creatorDisplayName }
-        return list.sourceCollectionId == nil ? "Tochikanユーザー" : "自分"
-    }
-
-    @ViewBuilder
-    private func listShelf<Content: View>(
-        title: String,
-        subtitle: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.az(30, .bold))
-                    Image(systemName: "chevron.right")
-                        .font(.az(19, .bold))
-                        .foregroundStyle(.secondary)
-                }
-                Text(subtitle)
-                    .font(.az(15, .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 20)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 18) {
-                    content()
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 4)
-            }
-        }
-    }
-
-    private func coverButton(for list: PublishedList) -> some View {
-        let membership = list.membership(savedLists: savedLists, runs: runs)
-        let progress = progressSummary(for: list, run: membership.run)
-        return Button {
-            listDestination = ListDestination(id: list.id)
-        } label: {
-            ListCoverCard(
-                emoji: list.emoji,
-                title: list.title,
-                subtitle: list.theme.isEmpty ? list.summary : list.theme,
-                colorHex: list.colorHex,
-                state: membership.state,
-                checkedCount: progress.checked,
-                totalCount: progress.total,
-                footer: displayCreatorName(for: list)
-            )
-            .matchedTransitionSource(id: list.id, in: coverTransitionNamespace)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func unsave(_ saved: SavedPublishedList) {
-        saved.deletedAt = Date()
-        saved.updatedAt = Date()
-        try? context.save()
-    }
-}
-
-private struct MissingSavedListCard: View {
-    let saved: SavedPublishedList
-    let onDelete: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(saved.emojiSnapshot)
-                .font(.az(30))
-                .frame(width: 48, height: 48)
-                .background(Color(hex: saved.colorHexSnapshot).opacity(0.18), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text(saved.titleSnapshot)
-                .font(.az(15, .bold))
-            Text("元のリストが見つかりません")
-                .font(.az(12))
-                .foregroundStyle(.secondary)
-            Button(role: .destructive, action: onDelete) {
-                Label("削除", systemImage: "trash")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-        }
-        .padding(12)
-        .frame(minHeight: 180, alignment: .top)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-}
-
-enum ExistingVisitStamping {
-    @discardableResult
-    static func backfill(run: ListRun, list: PublishedList, pins: [Pin], context: ModelContext) -> Int {
-        let activeSpots = list.activeSpots
-        guard !activeSpots.isEmpty else { return 0 }
-
-        var checkedSpotIds = run.checkedInSpotIds
-        var addedCount = 0
-
-        for spot in activeSpots where !checkedSpotIds.contains(spot.id) {
-            guard let pin = PublishedSpotIdentity.matchingVisitPin(for: spot, pins: pins) else { continue }
-            let checkIn = SpotCheckIn(run: run, spot: spot, pin: pin, authorId: LocalIdentity.current)
-            checkIn.createdAt = pin.createdAt
-            checkIn.checkedInAt = pin.createdAt
-            checkIn.updatedAt = Date()
-            context.insert(checkIn)
-            checkedSpotIds.insert(spot.id)
-            addedCount += 1
-        }
-
-        guard addedCount > 0 else { return 0 }
-        if Set(activeSpots.map(\.id)).isSubset(of: checkedSpotIds) {
-            run.completedAt = Date()
-        }
-        run.updatedAt = Date()
-        list.updatedAt = Date()
-        return addedCount
-    }
-}
-
-enum PublishedListMembershipStore {
-    @discardableResult
-    static func ensureAdded(
-        list: PublishedList,
-        savedLists: [SavedPublishedList],
-        runs: [ListRun],
-        pins: [Pin],
-        context: ModelContext
-    ) -> ListRun {
-        let now = Date()
-
-        if savedLists.first(where: { $0.deletedAt == nil && $0.listId == list.id }) == nil {
-            context.insert(SavedPublishedList(list: list, authorId: LocalIdentity.current))
-        }
-
-        if let activeRun = runs.first(where: { $0.deletedAt == nil && $0.listId == list.id && $0.completedAt == nil }) {
-            activeRun.archivedAt = nil
-            activeRun.isMapVisible = true
-            activeRun.updatedAt = now
-            ExistingVisitStamping.backfill(run: activeRun, list: list, pins: pins, context: context)
-            list.updatedAt = now
-            try? context.save()
-            return activeRun
-        }
-
-        if let completedRun = runs.first(where: { $0.deletedAt == nil && $0.listId == list.id && $0.completedAt != nil }) {
-            list.updatedAt = now
-            try? context.save()
-            return completedRun
-        }
-
-        let run = ListRun(list: list, authorId: LocalIdentity.current)
-        context.insert(run)
-        ExistingVisitStamping.backfill(run: run, list: list, pins: pins, context: context)
-        list.updatedAt = now
-        try? context.save()
-        return run
-    }
-
-    static func remove(
-        list: PublishedList,
-        savedLists: [SavedPublishedList],
-        runs: [ListRun],
-        context: ModelContext
-    ) {
-        let now = Date()
-        for saved in savedLists where saved.deletedAt == nil && saved.listId == list.id {
-            saved.deletedAt = now
-            saved.updatedAt = now
-        }
-        for run in runs where run.deletedAt == nil && run.listId == list.id {
-            run.deletedAt = now
-            run.archivedAt = now
-            run.isMapVisible = false
-            run.updatedAt = now
-        }
-        list.updatedAt = now
-        try? context.save()
-    }
-}
-
 struct PublishedListDetailView: View {
     let listId: UUID
 
@@ -1052,30 +604,25 @@ struct PublishedListDetailView: View {
     var body: some View {
         Group {
             if let list = lists.first {
-                GeometryReader { proxy in
-                    let safeTop = proxy.safeAreaInsets.top
+                ZStack(alignment: .top) {
+                    detailBackdrop(list)
 
-                    ZStack(alignment: .top) {
-                        detailBackdrop(list)
-
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 28) {
-                                detailHero(list, safeTop: safeTop)
-                                spotCardsSection(list)
-                                descriptionPanel(list)
-                                reviewPanel(list)
-                                relatedListsSection(list)
-                            }
-                            .padding(.bottom, 34)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 28) {
+                            detailHero(list)
+                            spotCardsSection(list)
+                            descriptionPanel(list)
+                            reviewPanel(list)
+                            relatedListsSection(list)
                         }
-
-                        floatingButtons(list)
-                            .padding(.horizontal, 18)
-                            .padding(.top, safeTop + 10)
+                        .padding(.bottom, 34)
                     }
-                    .background(Color(.systemBackground))
-                    .ignoresSafeArea(edges: .top)
+
+                    floatingButtons(list)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 8)
                 }
+                .background(Color(.systemBackground))
                 .navigationTitle("")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationBarBackButtonHidden(true)
@@ -1106,8 +653,7 @@ struct PublishedListDetailView: View {
 
         return VStack(spacing: 0) {
             ZStack {
-                Color(.systemGray2).opacity(0.76)
-                color.opacity(0.24)
+                color.opacity(0.62)
 
                 ListDetailCoverCard(
                     emoji: list.emoji,
@@ -1118,22 +664,22 @@ struct PublishedListDetailView: View {
                     checkedCount: progress.checked,
                     totalCount: progress.total
                 )
-                .scaleEffect(2.05)
+                .scaleEffect(1.85)
                 .rotationEffect(.degrees(-5))
-                .blur(radius: 30)
-                .opacity(0.42)
+                .blur(radius: 28)
+                .opacity(0.56)
 
                 LinearGradient(
                     colors: [
-                        Color.black.opacity(0.10),
-                        Color(.systemGray3).opacity(0.22),
+                        Color(.systemBackground).opacity(0.08),
+                        color.opacity(0.28),
                         Color(.systemBackground).opacity(0.98)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             }
-            .frame(height: 720)
+            .frame(height: 520)
             .ignoresSafeArea(edges: .top)
 
             Spacer()
@@ -1148,33 +694,24 @@ struct PublishedListDetailView: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.az(23, .bold))
+                    .font(.az(19, .bold))
                     .foregroundStyle(.primary)
-                    .frame(width: 58, height: 58)
-                    .contentShape(Circle())
+                    .frame(width: 48, height: 48)
             }
-            .buttonStyle(.plain)
-            .background(Color(.systemBackground).opacity(0.94), in: Circle())
-            .overlay {
-                Circle()
-                    .stroke(.primary.opacity(0.08), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 7)
+            .bookGlassBackground(cornerRadius: 24)
             .accessibilityLabel("閉じる")
 
             Spacer()
 
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Button {
                     openOrAdd(list)
                 } label: {
-                    Image(systemName: topPrimaryIconName(for: state))
-                        .font(.az(27, .bold))
+                    Image(systemName: "plus")
+                        .font(.az(21, .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 50, height: 58)
-                        .contentShape(Rectangle())
+                        .frame(width: 44, height: 48)
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel(primaryActionTitle(for: state))
 
                 Menu {
@@ -1190,7 +727,7 @@ struct PublishedListDetailView: View {
                         } label: {
                             Label(publicPublishTitle(for: list), systemImage: "globe")
                         }
-                        .disabled(!CloudKitDataSync.iCloudAvailable || isPublishingPublic)
+                        .disabled(!CloudKitPublicListPublisher.iCloudAvailable || isPublishingPublic)
                     }
 
                     if state != .notAdded {
@@ -1202,24 +739,18 @@ struct PublishedListDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.az(25, .bold))
+                        .font(.az(20, .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 50, height: 58)
-                        .contentShape(Rectangle())
+                        .frame(width: 44, height: 48)
                 }
                 .accessibilityLabel("その他")
             }
-            .padding(.horizontal, 16)
-            .background(Color(.systemBackground).opacity(0.94), in: Capsule())
-            .overlay {
-                Capsule()
-                    .stroke(.primary.opacity(0.08), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 7)
+            .padding(.horizontal, 8)
+            .bookGlassBackground(cornerRadius: 24)
         }
     }
 
-    private func detailHero(_ list: PublishedList, safeTop: CGFloat) -> some View {
+    private func detailHero(_ list: PublishedList) -> some View {
         let membership = list.membership(savedLists: savedLists, runs: runs)
         let progress = progressSummary(for: list, run: membership.run)
 
@@ -1233,7 +764,7 @@ struct PublishedListDetailView: View {
                 checkedCount: progress.checked,
                 totalCount: progress.total
             )
-            .padding(.top, safeTop + 72)
+            .padding(.top, 54)
 
             VStack(spacing: 8) {
                 Text(list.title)
@@ -1260,14 +791,6 @@ struct PublishedListDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
-    }
-
-    private func topPrimaryIconName(for state: PublishedListUserState) -> String {
-        switch state {
-        case .notAdded: "plus"
-        case .added: "checkmark"
-        case .completed: "checkmark.seal.fill"
-        }
     }
 
     private func spotCardsSection(_ list: PublishedList) -> some View {
@@ -1567,7 +1090,7 @@ struct PublishedListDetailView: View {
         isPublishingPublic = true
         Task {
             do {
-                let result = try await CloudKitDataSync.publishToPublicDB(list, context: context)
+                let result = try await CloudKitPublicListPublisher.publish(list, context: context)
                 shareMessage = result.message
             } catch {
                 shareMessage = "公開できませんでした: \(error.localizedDescription)"
@@ -1600,759 +1123,6 @@ struct PublishedListDetailView: View {
         }
         list.updatedAt = Date()
         try? context.save()
-    }
-}
-
-struct ListHeroDetailPage: View {
-    let item: ListHeroShelfItem
-    let progress: CGFloat
-    let namespace: Namespace.ID
-    let onClose: () -> Void
-    let onPrimary: () -> Void
-    let onShare: () -> Void
-    let onRemove: () -> Void
-    let onOpenFullDetail: () -> Void
-
-    @State private var scrollProperties: ScrollGeometry = .init(
-        contentOffset: .zero,
-        contentSize: .zero,
-        contentInsets: .init(),
-        containerSize: .zero
-    )
-
-    private var contentOpacity: CGFloat {
-        progress > 0.70 ? min((progress - 0.70) * 3.4, 1) : 0
-    }
-
-    private var contentBlur: CGFloat {
-        (1 - progress) * 6
-    }
-
-    private var verticalOffset: CGFloat {
-        max(0, scrollProperties.contentOffset.y + scrollProperties.contentInsets.top)
-    }
-
-    private var topInsetProgress: CGFloat {
-        guard scrollProperties.contentInsets.top > 0 else { return 0 }
-        return max(min(verticalOffset / scrollProperties.contentInsets.top, 1), 0)
-    }
-
-    private var revealProgress: CGFloat {
-        min(max(verticalOffset / 280, 0), 1)
-    }
-
-    private var color: Color {
-        Color(hex: item.colorHex)
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let parentPadding: CGFloat = 15
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 15) {
-                    topCard(size: proxy.size, parentPadding: parentPadding)
-                        .containerRelativeFrame(.vertical) { value, _ in
-                            value * 0.9
-                        }
-
-                    publisherPage(size: proxy.size, parentPadding: parentPadding)
-                        .padding(.bottom, 64)
-                }
-                .padding(.horizontal, -parentPadding * topInsetProgress)
-            }
-            .scrollClipDisabled()
-            .scrollTargetBehavior(ListHeroDetailScrollEnd(topInset: scrollProperties.contentInsets.top))
-            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, newValue in
-                scrollProperties = newValue
-            }
-            .background {
-                UnevenRoundedRectangle(topLeadingRadius: 30,
-                                       bottomLeadingRadius: 0,
-                                       bottomTrailingRadius: 0,
-                                       topTrailingRadius: 30)
-                    .fill(.background)
-                    .ignoresSafeArea(.all, edges: .bottom)
-                    .offset(y: verticalOffset > 0 ? 0 : -verticalOffset)
-                    .padding(.horizontal, -parentPadding * topInsetProgress)
-                    .scaleEffect(y: contentOpacity > 0 ? 1.5 : 1, anchor: .top)
-                    .opacity(contentOpacity)
-            }
-        }
-        .background(Color(.systemBackground))
-    }
-
-    private func topCard(size: CGSize, parentPadding: CGFloat) -> some View {
-        VStack(spacing: 15) {
-            fixedHeader
-                .opacity(contentOpacity)
-
-            ZStack {
-                BooksHeroDetailCoverCard(item: item)
-                    .matchedGeometryEffect(id: "cover-\(item.id)", in: namespace)
-                    .scaleEffect(1 - revealProgress * 0.08)
-                    .shadow(color: .black.opacity(0.22), radius: 24, x: 0, y: 18)
-            }
-            .frame(maxHeight: .infinity)
-            .padding(.top, 10)
-
-            Group {
-                VStack(spacing: 9) {
-                    Text(item.title)
-                        .font(.az(34, .bold))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-
-                    Button(action: onOpenFullDetail) {
-                        HStack(spacing: 8) {
-                            Text(item.footer)
-                            Image(systemName: "chevron.right")
-                                .font(.az(17, .bold))
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    Label(item.stateText, systemImage: item.stateSystemImage)
-                        .font(.az(17, .bold))
-                        .foregroundStyle(.white.opacity(0.78))
-                }
-
-                heroInfoCard
-                    .padding(.top, 4)
-            }
-            .compositingGroup()
-            .blur(radius: contentBlur)
-            .opacity(contentOpacity)
-        }
-        .foregroundStyle(.white)
-        .padding(15)
-        .frame(maxWidth: size.width - (parentPadding * 2))
-        .frame(maxWidth: .infinity)
-        .background {
-            Rectangle()
-                .fill(heroGradient)
-        }
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30,
-                                          bottomLeadingRadius: 0,
-                                          bottomTrailingRadius: 0,
-                                          topTrailingRadius: 30))
-    }
-
-    private var heroGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                color.opacity(0.62),
-                Color(.systemGray).opacity(0.86),
-                Color(.systemGray2).opacity(0.78)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    private var heroInfoCard: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 6) {
-                Text("List")
-                    .font(.az(26, .bold))
-                Image(systemName: "info.circle")
-                    .font(.az(16, .bold))
-                    .opacity(0.78)
-            }
-
-            Text(item.metadataText)
-                .font(.az(17, .bold))
-                .lineLimit(2)
-
-            HStack(spacing: 13) {
-                Label("Sample", systemImage: "doc.text")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(.white.opacity(0.18), in: Capsule())
-
-                Text(item.progressText)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(.white, in: Capsule())
-                    .foregroundStyle(.black)
-            }
-            .font(.az(20, .bold))
-        }
-        .foregroundStyle(.white)
-        .padding(18)
-        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    private func publisherPage(size: CGSize, parentPadding: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Text("From the Publisher")
-                .font(.az(32, .bold))
-                .foregroundStyle(.primary)
-
-            Text(item.subtitle.isEmpty ? "このリストに入っている場所を、街を歩きながらひとつずつ確かめられます。" : item.subtitle)
-                .font(.az(16, .bold))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            LazyVStack(spacing: 12) {
-                ForEach(item.spots) { spot in
-                    ListHeroSpotSummaryCard(spot: spot, colorHex: item.colorHex)
-                }
-            }
-        }
-        .padding(.horizontal, 15)
-        .padding(.top, 32)
-        .frame(maxWidth: size.width - (parentPadding * 2), alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.systemBackground))
-        .compositingGroup()
-        .blur(radius: contentBlur)
-        .opacity(contentOpacity)
-    }
-
-    private var fixedHeader: some View {
-        HStack {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.az(24))
-                    .foregroundStyle(.primary)
-                    .frame(width: 48, height: 48)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("閉じる")
-
-            Spacer()
-
-            HStack(spacing: 18) {
-                Button(action: onPrimary) {
-                    Image(systemName: item.stateSystemImage)
-                        .font(.az(24))
-                        .foregroundStyle(.primary)
-                        .frame(width: 42, height: 48)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(item.stateText)
-
-                Menu {
-                    Button(action: onOpenFullDetail) {
-                        Label("詳細ページで開く", systemImage: "arrow.up.forward.app")
-                    }
-                    Button(action: onShare) {
-                        Label("リストを共有", systemImage: "square.and.arrow.up")
-                    }
-                    Button(role: .destructive, action: onRemove) {
-                        Label("マイリストから外す", systemImage: "minus.circle")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.az(22))
-                        .foregroundStyle(.primary)
-                        .frame(width: 42, height: 48)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("その他")
-            }
-        }
-        .background {
-            GeometryReader { geometry in
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .frame(height: scrollProperties.contentInsets.top + 52)
-                    .blur(radius: 10, opaque: false)
-                    .frame(height: geometry.size.height, alignment: .bottom)
-            }
-            .opacity(topInsetProgress)
-        }
-        .padding(.horizontal, -15 * topInsetProgress)
-        .offset(y: verticalOffset < 15 ? 0 : verticalOffset - 15)
-        .zIndex(1000)
-    }
-}
-
-private struct ListHeroDetailScrollEnd: ScrollTargetBehavior {
-    let topInset: CGFloat
-
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        if target.rect.minY < topInset {
-            target.rect.origin = .zero
-        }
-    }
-}
-
-private struct BooksHeroDetailCoverCard: View {
-    let item: ListHeroShelfItem
-
-    private var color: Color {
-        Color(hex: item.colorHex)
-    }
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.white
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text(item.title)
-                    .font(.az(24, .bold))
-                    .foregroundStyle(.black)
-                    .lineLimit(3)
-
-                Text(item.footer)
-                    .font(.az(14, .bold))
-                    .foregroundStyle(.black.opacity(0.82))
-
-                Spacer()
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(color.opacity(0.94))
-                    coverMark
-                        .font(.az(42, .black))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 122, height: 122)
-                .frame(maxWidth: .infinity)
-
-                Spacer()
-
-                VStack(spacing: 3) {
-                    Text("TOCHIKAN LIST")
-                    Text(item.totalCount == 0 ? "0" : "\(item.totalCount)")
-                }
-                .font(.az(10, .bold))
-                .foregroundStyle(.black.opacity(0.72))
-                .frame(maxWidth: .infinity)
-            }
-            .padding(.top, 24)
-            .padding(.horizontal, 22)
-            .padding(.bottom, 22)
-
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.12), .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(width: 16)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .frame(width: 230, height: 320)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .stroke(.black.opacity(0.04), lineWidth: 1)
-        )
-    }
-
-    @ViewBuilder
-    private var coverMark: some View {
-        if UIImage(systemName: item.emoji) != nil {
-            Image(systemName: item.emoji)
-        } else {
-            Text(item.emoji)
-        }
-    }
-}
-
-private struct ListHeroSpotSummaryCard: View {
-    let spot: ListHeroSpotSummary
-    let colorHex: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: spot.checkedIn ? "checkmark.circle.fill" : (spot.category?.symbolName ?? "mappin"))
-                .font(.az(18, .bold))
-                .foregroundStyle(spot.checkedIn ? Color.green : Color(hex: colorHex))
-                .frame(width: 42, height: 42)
-                .background((spot.checkedIn ? Color.green : Color(hex: colorHex)).opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(spot.name)
-                    .font(.az(16, .bold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                if !spot.note.isEmpty {
-                    Text(spot.note)
-                        .font(.az(12, .bold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-            }
-
-            Spacer()
-        }
-        .padding(14)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-struct PublishedListHeroDetailPage: View {
-    let list: PublishedList
-    let savedLists: [SavedPublishedList]
-    let runs: [ListRun]
-    let pins: [Pin]
-    let progress: CGFloat
-    let namespace: Namespace.ID
-    let onClose: () -> Void
-    let onPrimary: () -> Void
-    let onShare: () -> Void
-    let onRemove: () -> Void
-    let onOpenFullDetail: () -> Void
-
-    @State private var verticalOffset: CGFloat = 0
-
-    private var membership: PublishedListMembership {
-        list.membership(savedLists: savedLists, runs: runs)
-    }
-
-    private var progressCounts: (checked: Int, total: Int) {
-        progressSummary(for: list, run: membership.run)
-    }
-
-    private var contentOpacity: CGFloat {
-        progress > 0.68 ? min((progress - 0.68) * 3.2, 1) : 0
-    }
-
-    private var contentBlur: CGFloat {
-        (1 - progress) * 7
-    }
-
-    private var revealProgress: CGFloat {
-        min(max(verticalOffset / 220, 0), 1)
-    }
-
-    private var pageHorizontalPadding: CGFloat {
-        18 * (1 - revealProgress)
-    }
-
-    private var pageCornerRadius: CGFloat {
-        26 * (1 - revealProgress)
-    }
-
-    var body: some View {
-        ScrollView(.vertical) {
-            VStack(spacing: 14) {
-                ListDetailCoverCard(
-                    emoji: list.emoji,
-                    title: list.title,
-                    subtitle: list.theme.isEmpty ? list.summary : list.theme,
-                    colorHex: list.colorHex,
-                    state: membership.state,
-                    checkedCount: progressCounts.checked,
-                    totalCount: progressCounts.total
-                )
-                .matchedGeometryEffect(id: "cover-\(list.id)", in: namespace)
-                .scaleEffect(1 - revealProgress * 0.06)
-                .offset(y: -revealProgress * 18)
-                .padding(.top, 42)
-
-                VStack(spacing: 18) {
-                    titleBlock
-                    listInfoCard
-                    descriptionCard
-                    spotStrip
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 20)
-                .padding(.bottom, 24)
-                .background(
-                    Color(.systemBackground).opacity(0.74 + revealProgress * 0.26),
-                    in: RoundedRectangle(cornerRadius: pageCornerRadius, style: .continuous)
-                )
-                .shadow(color: .black.opacity(0.10 * (1 - revealProgress)), radius: 18, x: 0, y: 10)
-                .padding(.horizontal, pageHorizontalPadding)
-                .compositingGroup()
-                .blur(radius: contentBlur)
-                .opacity(contentOpacity)
-            }
-            .padding(.bottom, 98)
-        }
-        .onScrollGeometryChange(for: CGFloat.self, of: { geometry in
-            max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-        }) { _, newOffset in
-            verticalOffset = newOffset
-        }
-        .background {
-            backgroundLayer
-        }
-        .safeAreaInset(edge: .bottom) {
-            bottomBar
-                .compositingGroup()
-                .blur(radius: contentBlur)
-                .opacity(contentOpacity)
-        }
-        .overlay(alignment: .top) {
-            floatingButtons
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
-                .opacity(contentOpacity)
-        }
-    }
-
-    private var backgroundLayer: some View {
-        let color = Color(hex: list.colorHex)
-
-        return ZStack {
-            color.opacity(0.46 * (1 - revealProgress) + 0.08)
-
-            ListDetailCoverCard(
-                emoji: list.emoji,
-                title: list.title,
-                subtitle: list.theme.isEmpty ? list.summary : list.theme,
-                colorHex: list.colorHex,
-                state: membership.state,
-                checkedCount: progressCounts.checked,
-                totalCount: progressCounts.total
-            )
-            .scaleEffect(2.05)
-            .rotationEffect(.degrees(-5))
-            .blur(radius: 30)
-            .opacity(0.48 * (1 - revealProgress))
-
-            LinearGradient(
-                colors: [
-                    Color(.systemBackground).opacity(0.06),
-                    color.opacity(0.20),
-                    Color(.systemBackground)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
-    }
-
-    private var floatingButtons: some View {
-        HStack {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.az(19))
-                    .foregroundStyle(.primary)
-                    .frame(width: 48, height: 48)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("閉じる")
-
-            Spacer()
-
-            HStack(spacing: 10) {
-                Button(action: onPrimary) {
-                    Image(systemName: "plus")
-                        .font(.az(21))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 48)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(membership.state.primaryActionTitle)
-
-                Menu {
-                    Button(action: onOpenFullDetail) {
-                        Label("詳細ページで開く", systemImage: "arrow.up.forward.app")
-                    }
-                    Button(action: onShare) {
-                        Label("リストを共有", systemImage: "square.and.arrow.up")
-                    }
-                    if membership.state != .notAdded {
-                        Button(role: .destructive, action: onRemove) {
-                            Label("マイリストから外す", systemImage: "minus.circle")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.az(20))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 48)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("その他")
-            }
-        }
-    }
-
-    private var titleBlock: some View {
-        VStack(spacing: 8) {
-            Text(list.title)
-                .font(.az(32, .bold))
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .frame(maxWidth: .infinity)
-
-            Text(displayCreatorName)
-                .font(.az(18, .bold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            HStack(spacing: 8) {
-                Label(progressCounts.total == 0 ? "0/0" : "\(progressCounts.checked)/\(progressCounts.total)", systemImage: "checkmark.circle.fill")
-                Text("・")
-                Label("\(list.activeSpots.count)か所", systemImage: "mappin")
-            }
-            .font(.az(13, .bold))
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    private var listInfoCard: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Text("List")
-                            .font(.az(24, .bold))
-                        Image(systemName: "info.circle")
-                            .font(.az(16, .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(metadataText)
-                        .font(.az(14, .bold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                Spacer()
-                Label(membership.state.label, systemImage: membership.state.systemImage)
-                    .font(.az(12, .bold))
-                    .foregroundStyle(membership.state == .completed ? Color.green : Color(hex: list.colorHex))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(Color(hex: list.colorHex).opacity(0.12), in: Capsule())
-            }
-        }
-        .padding(18)
-        .bookGlassBackground(cornerRadius: 22)
-    }
-
-    private var descriptionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("このリストについて")
-                .font(.az(24, .bold))
-            Text(list.summary.isEmpty ? "街で見つけたい場所をまとめたリストです。気になる場所を開いて、歩きながらチェックインできます。" : list.summary)
-                .font(.az(15))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !list.theme.isEmpty {
-                Text(list.theme)
-                    .font(.az(13, .bold))
-                    .foregroundStyle(Color(hex: list.colorHex))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color(hex: list.colorHex).opacity(0.12), in: Capsule())
-            }
-        }
-        .padding(18)
-        .bookGlassBackground(cornerRadius: 20)
-    }
-
-    private var spotStrip: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("スポット")
-                    .font(.az(26, .bold))
-                Text("横にめくりながら場所を確認")
-                    .font(.az(14, .bold))
-                    .foregroundStyle(.secondary)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(list.activeSpots) { spot in
-                        PublishedSpotCard(
-                            spot: spot,
-                            checkIn: membership.run?.checkIn(for: spot),
-                            colorHex: list.colorHex
-                        )
-                        .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-                            content
-                                .scaleEffect(phase.isIdentity ? 1 : 0.96)
-                                .opacity(phase.isIdentity ? 1 : 0.82)
-                        }
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-        }
-    }
-
-    private var bottomBar: some View {
-        HStack(spacing: 10) {
-            Button(action: onShare) {
-                Label("Share", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-
-            Button(action: onPrimary) {
-                Text(primaryActionTitle)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .font(.az(15, .bold))
-        .buttonBorderShape(.capsule)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) {
-            Divider()
-        }
-    }
-
-    private var displayCreatorName: String {
-        if !list.creatorDisplayName.isEmpty { return list.creatorDisplayName }
-        return list.sourceCollectionId == nil ? "Tochikanユーザー" : "自分"
-    }
-
-    private var metadataText: String {
-        let date = list.publishedAt ?? list.createdAt
-        let dateText = date.formatted(.dateTime.year().month(.abbreviated))
-        return "Japanese • \(dateText) • \(list.activeSpots.count) Places"
-    }
-
-    private var primaryActionTitle: String {
-        switch membership.state {
-        case .notAdded: "マイリストに追加"
-        case .added: "マイリストを開く"
-        case .completed: "完了リストを開く"
-        }
-    }
-}
-
-private struct PublishedSpotRow: View {
-    let spot: PublishedSpot
-
-    private var category: PinCategory {
-        spot.category ?? .other
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: category.symbolName)
-                .font(.az(15, .bold))
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(category.tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(spot.name)
-                    .font(.az(15, .bold))
-                    .foregroundStyle(.primary)
-                if !spot.publicNote.isEmpty {
-                    Text(spot.publicNote)
-                        .font(.az(12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-                if let address = spot.location.formattedAddress {
-                    Label(address, systemImage: "location")
-                        .font(.az(11))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-            }
-        }
-        .padding(.vertical, 4)
     }
 }
 
@@ -2979,9 +1749,10 @@ struct AccountView: View {
     @Query(filter: #Predicate<PublishedList> { $0.deletedAt == nil })
     private var publishedLists: [PublishedList]
 
-    @AppStorage("tochikan.iCloudSyncEnabled") private var iCloudBackupEnabled = false
+    @AppStorage("tochikan.iCloudBackupEnabled") private var iCloudBackupEnabled = false
+    @AppStorage("tochikan.iCloudSyncEnabled") private var legacyICloudSyncEnabled = false
     @State private var mediaSummary = MediaStore.Summary()
-    @State private var iCloudAccountAvailability: CloudKitDataSync.AccountAvailability = .couldNotDetermine
+    @State private var iCloudAccountAvailability: CloudKitAccountAvailability = .couldNotDetermine
     @State private var didLoadICloudAccount = false
     @State private var isWorking = false
     @State private var message: String?
@@ -2995,9 +1766,9 @@ struct AccountView: View {
                 Text(iCloudStatusMessage)
                     .font(.az(12))
                     .foregroundStyle(.secondary)
-                LabeledContent("バックアップ対象", value: formattedMegabytes(localSyncBytes))
+                LabeledContent("バックアップ対象", value: formattedMegabytes(localBackupBytes))
                 Button {
-                    savePrivateBackup()
+                    saveICloudBackup()
                 } label: {
                     Label("今すぐ保存", systemImage: "icloud.and.arrow.up")
                 }
@@ -3019,6 +1790,7 @@ struct AccountView: View {
         }
         .navigationTitle("データ管理")
         .task {
+            migrateLegacyICloudBackupSetting()
             refreshSummaries()
             await refreshICloudAccountAvailability()
         }
@@ -3041,13 +1813,13 @@ struct AccountView: View {
                 }
                 iCloudBackupEnabled = newValue
                 if newValue {
-                    savePrivateBackup()
+                    saveICloudBackup()
                 }
             }
         )
     }
 
-    private var localSyncBytes: Int64 {
+    private var localBackupBytes: Int64 {
         let modelBytes = Int64(max(1, pins.count + places.count + collections.count + publishedLists.count) * 1024)
         return mediaSummary.totalBytes + modelBytes
     }
@@ -3066,19 +1838,27 @@ struct AccountView: View {
         mediaSummary = MediaStore.summary()
     }
 
+    private func migrateLegacyICloudBackupSetting() {
+        guard legacyICloudSyncEnabled else { return }
+        if !iCloudBackupEnabled {
+            iCloudBackupEnabled = true
+        }
+        legacyICloudSyncEnabled = false
+    }
+
     private func refreshICloudAccountAvailability() async {
-        iCloudAccountAvailability = await CloudKitDataSync.accountAvailability()
+        iCloudAccountAvailability = await CloudKitBackupService.accountAvailability()
         didLoadICloudAccount = true
         if !iCloudAccountAvailability.isAvailable {
             iCloudBackupEnabled = false
         }
     }
 
-    private func savePrivateBackup() {
+    private func saveICloudBackup() {
         isWorking = true
         Task {
             do {
-                _ = try await CloudKitDataSync.savePrivateBackup(context: context)
+                _ = try await CloudKitBackupService.saveBackup(context: context)
                 refreshSummaries()
             } catch {
                 iCloudBackupEnabled = false

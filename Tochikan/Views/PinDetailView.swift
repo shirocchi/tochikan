@@ -722,19 +722,7 @@ struct PinDetailView: View {
     }
 
     private func placeId(for candidate: MapPlaceCandidate) -> UUID {
-        if let existing = PlaceMatching.existingPlace(for: candidate, in: allPlaces) {
-            return existing.id
-        }
-
-        let place = Place(name: candidate.name, location: candidate.location, authorId: LocalIdentity.current)
-        place.category = candidate.category
-        place.sourceKind = .mapKitConfirmed
-        place.mapItemIdentifier = candidate.mapItemIdentifier
-        place.pointOfInterestCategory = candidate.pointOfInterestCategory
-        place.phoneNumber = candidate.phoneNumber
-        place.urlString = candidate.urlString
-        context.insert(place)
-        return place.id
+        PlaceResolver.resolveOrCreate(from: candidate, in: allPlaces, context: context).id
     }
 
     private func refreshPlacePickerMapCandidates(for pinId: UUID) async {

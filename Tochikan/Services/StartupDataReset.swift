@@ -35,7 +35,6 @@ enum StartupDataReset {
         count += delete(Pin.self, context: context)
         count += delete(Place.self, context: context)
         count += delete(DailyDiary.self, context: context)
-        count += delete(UserAccount.self, context: context)
         try? context.save()
         return count
     }

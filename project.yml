@@ -185,7 +185,7 @@ targets:
       - Shared
       # アプリ本物のフィルムカメラ体験(モデル非依存)を拡張でも使う
       - path: Tochikan/Views/FilmFinder.swift
-      - path: Tochikan/Views/InstantCameraView.swift
+      - path: Tochikan/Views/InstantPreview.swift
       - path: Tochikan/Views/InstantCameraSession.swift
       - path: Tochikan/Views/InstantFrame.swift
       - path: Tochikan/Views/Font+System.swift

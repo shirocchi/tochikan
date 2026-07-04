@@ -17,8 +17,8 @@ enum TochikanModelContainer {
         PublishedListReview.self
     ])
 
-    /// SwiftData is the local source of truth. CloudKit is handled explicitly by
-    /// CloudKitDataSync so normal use stays local.
+    /// SwiftData is the local source of truth. CloudKit backup and publishing are
+    /// explicit service actions, so normal use stays local.
     static func makeLocalContainer() -> ModelContainer {
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {

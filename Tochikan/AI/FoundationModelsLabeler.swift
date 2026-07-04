@@ -208,23 +208,6 @@ struct FoundationModelsLabeler: LabelSuggesting {
 
 #endif
 
-/// AI(オンデバイスモデル)の現在の状態を文字列で返す(診断用)。
-enum AIStatus {
-    static func describe() -> String {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) {
-            switch SystemLanguageModel.default.availability {
-            case .available:
-                return "利用可能"
-            case .unavailable(let reason):
-                return "利用不可: \(String(describing: reason))"
-            }
-        }
-        #endif
-        return "非対応(SDK)"
-    }
-}
-
 /// 実行環境に応じて使うラベラーを選ぶ。
 enum LabelerFactory {
     static func make() -> LabelSuggesting {

@@ -262,18 +262,6 @@ struct MapSearchOverlay: View {
     }
 
     private func resolvePlace(for candidate: MapPlaceCandidate) -> Place {
-        if let existing = PlaceMatching.existingPlace(for: candidate, in: allPlaces) {
-            return existing
-        }
-
-        let place = Place(name: candidate.name, location: candidate.location, authorId: LocalIdentity.current)
-        place.category = candidate.category
-        place.sourceKind = .mapKitConfirmed
-        place.mapItemIdentifier = candidate.mapItemIdentifier
-        place.pointOfInterestCategory = candidate.pointOfInterestCategory
-        place.phoneNumber = candidate.phoneNumber
-        place.urlString = candidate.urlString
-        context.insert(place)
-        return place
+        PlaceResolver.resolveOrCreate(from: candidate, in: allPlaces, context: context)
     }
 }

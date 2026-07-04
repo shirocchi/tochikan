@@ -48,22 +48,4 @@ enum PlaceGrouping {
         return Candidates(places: nearPlaces, looseNearbyPins: nearLoosePins)
     }
 
-    /// Place の「表示すべき代表写真」を解決する。
-    /// 手動指定(place.coverPhotoId)があればそれを優先。
-    /// 無ければ最新ピン(createdAt 降順)の代表写真 → その先頭写真の順に探す。
-    static func resolveCoverPhotoId(for place: Place) -> UUID? {
-        if let manual = place.coverPhotoId { return manual }
-
-        let pins = (place.pins ?? [])
-            .filter { $0.deletedAt == nil }
-            .sorted { $0.createdAt > $1.createdAt }
-
-        for pin in pins {
-            if let cover = pin.coverPhotoId { return cover }
-            if let first = (pin.photos ?? []).sorted(by: { $0.order < $1.order }).first {
-                return first.id
-            }
-        }
-        return nil
-    }
 }

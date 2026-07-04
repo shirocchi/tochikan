@@ -18,6 +18,7 @@ import AVKit
 struct PinFormView: View {
     let mode: PinFormMode
     private let startsFinderOpen: Bool
+    private let preferredPlaceId: UUID?
     private let onDismiss: (() -> Void)?
 
     @Environment(\.modelContext) private var context
@@ -77,10 +78,17 @@ struct PinFormView: View {
     @State private var viewfinderAspectRatio: CGFloat = VisitPhotoLayout.photoAspectRatio
     @Namespace private var recordNamespace
 
-    init(mode: PinFormMode, startsFinderOpen: Bool = false, onDismiss: (() -> Void)? = nil) {
+    init(
+        mode: PinFormMode,
+        startsFinderOpen: Bool = false,
+        preferredPlaceId: UUID? = nil,
+        onDismiss: (() -> Void)? = nil
+    ) {
         self.mode = mode
         self.startsFinderOpen = startsFinderOpen
+        self.preferredPlaceId = preferredPlaceId
         self.onDismiss = onDismiss
+        _groupTarget = State(initialValue: preferredPlaceId.map(GroupTarget.place) ?? .none)
         _finderOpen = State(initialValue: startsFinderOpen)
         _finderProgress = State(initialValue: startsFinderOpen ? 1 : 0)
         _cameraReveal = State(initialValue: startsFinderOpen ? 1 : 0)
@@ -506,11 +514,17 @@ struct PinFormView: View {
         mapPlaceCandidates.filter { PlaceMatching.existingPlace(for: $0, in: allPlaces) == nil }
     }
 
+    private var selectedGroupPlace: Place? {
+        guard case .place(let id) = groupTarget else { return nil }
+        return allPlaces.first { $0.id == id }
+    }
+
     @ViewBuilder
     private var nearbyGroupingTray: some View {
         let cands = groupingCandidates
         let mapCandidates = visibleMapPlaceCandidates
-        let hasNearbyCandidates = cands?.isEmpty == false || !mapCandidates.isEmpty
+        let selectedPlace = selectedGroupPlace
+        let hasNearbyCandidates = selectedPlace != nil || cands?.isEmpty == false || !mapCandidates.isEmpty
         let shouldShowTray = hasNearbyCandidates || isLoadingMapPlaceCandidates || didLoadMapPlaceCandidates
         if shouldShowTray {
             VStack(alignment: .leading, spacing: 7) {
@@ -522,6 +536,15 @@ struct PinFormView: View {
                     HStack(spacing: 7) {
                         groupingChip(title: "単独", selected: groupTarget == .none) {
                             groupTarget = .none
+                        }
+                        if let selectedPlace,
+                           cands?.places.contains(where: { $0.id == selectedPlace.id }) != true {
+                            groupingChip(
+                                title: selectedPlace.name.isEmpty ? "この場所" : selectedPlace.name,
+                                selected: true
+                            ) {
+                                groupTarget = .place(selectedPlace.id)
+                            }
                         }
                         ForEach((cands?.places ?? []).prefix(4)) { place in
                             groupingChip(
@@ -1306,22 +1329,7 @@ struct PinFormView: View {
             }
         case .mapPlace(let id):
             if let candidate = mapPlaceCandidates.first(where: { $0.id == id }) {
-                if let place = PlaceMatching.existingPlace(for: candidate, in: allPlaces) {
-                    pin.rememberPlace(place)
-                    pin.place = place
-                    place.deletedAt = nil
-                    place.updatedAt = Date()
-                    return
-                }
-
-                let place = Place(name: candidate.name, location: candidate.location, authorId: LocalIdentity.current)
-                place.category = candidate.category
-                place.sourceKind = .mapKitConfirmed
-                place.mapItemIdentifier = candidate.mapItemIdentifier
-                place.pointOfInterestCategory = candidate.pointOfInterestCategory
-                place.phoneNumber = candidate.phoneNumber
-                place.urlString = candidate.urlString
-                context.insert(place)
+                let place = PlaceResolver.resolveOrCreate(from: candidate, in: allPlaces, context: context)
                 pin.rememberPlace(place)
                 pin.place = place
             }

@@ -40,6 +40,7 @@ struct ListCheckInRootView: View {
     @State private var selectedTab: ListCheckInTab = .home
     @State private var tabBeforeCapture: ListCheckInTab = .home
     @State private var formMode: PinFormMode?
+    @State private var preferredCheckInPlaceId: UUID?
     @State private var formStartsFinderOpen = true
 
     private static let fallbackCenter = CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125)
@@ -83,7 +84,9 @@ struct ListCheckInRootView: View {
             }
         }
         .fullScreenCover(item: $formMode) { mode in
-            PinFormView(mode: mode, startsFinderOpen: formStartsFinderOpen) {
+            PinFormView(mode: mode,
+                        startsFinderOpen: formStartsFinderOpen,
+                        preferredPlaceId: preferredCheckInPlaceId) {
                 dismissPhotoCheckIn()
             }
         }
@@ -96,8 +99,10 @@ struct ListCheckInRootView: View {
         }
         .onChange(of: router.captureRequested) { _, requested in
             guard requested else { return }
+            preferredCheckInPlaceId = router.checkInPlaceId
             tabBeforeCapture = .home
             beginPhotoCheckIn(startsFinderOpen: true)
+            router.checkInPlaceId = nil
             router.captureRequested = false
         }
         .onChange(of: router.pendingListImportURL) { _, url in
@@ -147,6 +152,7 @@ struct ListCheckInRootView: View {
         }
 
         tabBeforeCapture = selectedTab
+        preferredCheckInPlaceId = nil
         beginPhotoCheckIn(startsFinderOpen: true)
     }
 
@@ -179,6 +185,7 @@ struct ListCheckInRootView: View {
 
     private func dismissPhotoCheckIn() {
         formMode = nil
+        preferredCheckInPlaceId = nil
         showTab(tabBeforeCapture)
     }
 
