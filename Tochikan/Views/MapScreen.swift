@@ -39,6 +39,7 @@ struct MapScreen: View {
     @State private var searchResults: [MapPlaceCandidate] = []
     @State private var isSearchActive = false
     @State private var selectedSearchCandidate: MapPlaceCandidate?
+    @State private var visibleMapCenter: CLLocationCoordinate2D?
     @State private var coverImages: [UUID: UIImage] = [:]   // pin.id -> cover
     @State private var placeCovers: [UUID: UIImage] = [:]   // place.id -> cover
     @State private var mapStyleIndex = 0
@@ -111,12 +112,14 @@ struct MapScreen: View {
                     searchResults: $searchResults,
                     isSearchActive: $isSearchActive,
                     selectedSearchCandidate: $selectedSearchCandidate,
+                    mapCenter: visibleMapCenter,
                     camera: $camera
                 )
             }
             .overlay(alignment: .bottomTrailing) { controls }
         }
         .onMapCameraChange(frequency: .continuous) { ctx in
+            visibleMapCenter = ctx.camera.centerCoordinate
             cameraDistance = ctx.camera.distance
         }
         .onChange(of: locationManager.currentLocation) { _, newValue in

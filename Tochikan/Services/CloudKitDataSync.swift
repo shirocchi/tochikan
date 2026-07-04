@@ -3,6 +3,18 @@ import Foundation
 import SwiftData
 
 enum CloudKitDataSync {
+    enum AccountAvailability: Sendable, Equatable {
+        case available
+        case noAccount
+        case restricted
+        case temporarilyUnavailable
+        case couldNotDetermine
+
+        var isAvailable: Bool {
+            self == .available
+        }
+    }
+
     static var containerIdentifier: String {
         if Bundle.main.bundleIdentifier == "com.yutashirotani.tochikan.lists" {
             return "iCloud.com.yutashirotani.tochikan.lists"
@@ -23,6 +35,29 @@ enum CloudKitDataSync {
 
     static var iCloudAvailable: Bool {
         FileManager.default.ubiquityIdentityToken != nil
+    }
+
+    static func accountAvailability() async -> AccountAvailability {
+        await withCheckedContinuation { continuation in
+            container.accountStatus { status, _ in
+                let availability: AccountAvailability
+                switch status {
+                case .available:
+                    availability = .available
+                case .noAccount:
+                    availability = .noAccount
+                case .restricted:
+                    availability = .restricted
+                case .temporarilyUnavailable:
+                    availability = .temporarilyUnavailable
+                case .couldNotDetermine:
+                    availability = .couldNotDetermine
+                @unknown default:
+                    availability = .couldNotDetermine
+                }
+                continuation.resume(returning: availability)
+            }
+        }
     }
 
     struct PrivateBackupResult {

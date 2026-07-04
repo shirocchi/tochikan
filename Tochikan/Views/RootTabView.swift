@@ -1514,7 +1514,7 @@ private struct ProfileHomeView: View {
                         VStack(spacing: 0) {
                             NavigationLink(destination: AccountView()) {
                                 ProfileSettingsRow(title: "データ管理",
-                                                   subtitle: "iCloud同期と公開リスト",
+                                                   subtitle: "iCloudバックアップと公開リスト",
                                                    systemImage: "externaldrive.connected.to.line.below")
                             }
                             .buttonStyle(.plain)

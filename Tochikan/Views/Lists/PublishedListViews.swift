@@ -1052,25 +1052,30 @@ struct PublishedListDetailView: View {
     var body: some View {
         Group {
             if let list = lists.first {
-                ZStack(alignment: .top) {
-                    detailBackdrop(list)
+                GeometryReader { proxy in
+                    let safeTop = proxy.safeAreaInsets.top
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 28) {
-                            detailHero(list)
-                            spotCardsSection(list)
-                            descriptionPanel(list)
-                            reviewPanel(list)
-                            relatedListsSection(list)
+                    ZStack(alignment: .top) {
+                        detailBackdrop(list)
+
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 28) {
+                                detailHero(list, safeTop: safeTop)
+                                spotCardsSection(list)
+                                descriptionPanel(list)
+                                reviewPanel(list)
+                                relatedListsSection(list)
+                            }
+                            .padding(.bottom, 34)
                         }
-                        .padding(.bottom, 34)
-                    }
 
-                    floatingButtons(list)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 8)
+                        floatingButtons(list)
+                            .padding(.horizontal, 18)
+                            .padding(.top, safeTop + 10)
+                    }
+                    .background(Color(.systemBackground))
+                    .ignoresSafeArea(edges: .top)
                 }
-                .background(Color(.systemBackground))
                 .navigationTitle("")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationBarBackButtonHidden(true)
@@ -1101,7 +1106,8 @@ struct PublishedListDetailView: View {
 
         return VStack(spacing: 0) {
             ZStack {
-                color.opacity(0.62)
+                Color(.systemGray2).opacity(0.76)
+                color.opacity(0.24)
 
                 ListDetailCoverCard(
                     emoji: list.emoji,
@@ -1112,22 +1118,22 @@ struct PublishedListDetailView: View {
                     checkedCount: progress.checked,
                     totalCount: progress.total
                 )
-                .scaleEffect(1.85)
+                .scaleEffect(2.05)
                 .rotationEffect(.degrees(-5))
-                .blur(radius: 28)
-                .opacity(0.56)
+                .blur(radius: 30)
+                .opacity(0.42)
 
                 LinearGradient(
                     colors: [
-                        Color(.systemBackground).opacity(0.08),
-                        color.opacity(0.28),
+                        Color.black.opacity(0.10),
+                        Color(.systemGray3).opacity(0.22),
                         Color(.systemBackground).opacity(0.98)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             }
-            .frame(height: 520)
+            .frame(height: 720)
             .ignoresSafeArea(edges: .top)
 
             Spacer()
@@ -1142,24 +1148,33 @@ struct PublishedListDetailView: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.az(19, .bold))
+                    .font(.az(23, .bold))
                     .foregroundStyle(.primary)
-                    .frame(width: 48, height: 48)
+                    .frame(width: 58, height: 58)
+                    .contentShape(Circle())
             }
-            .bookGlassBackground(cornerRadius: 24)
+            .buttonStyle(.plain)
+            .background(Color(.systemBackground).opacity(0.94), in: Circle())
+            .overlay {
+                Circle()
+                    .stroke(.primary.opacity(0.08), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 7)
             .accessibilityLabel("閉じる")
 
             Spacer()
 
-            HStack(spacing: 10) {
+            HStack(spacing: 14) {
                 Button {
                     openOrAdd(list)
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.az(21, .bold))
+                    Image(systemName: topPrimaryIconName(for: state))
+                        .font(.az(27, .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 44, height: 48)
+                        .frame(width: 50, height: 58)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(primaryActionTitle(for: state))
 
                 Menu {
@@ -1187,18 +1202,24 @@ struct PublishedListDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.az(20, .bold))
+                        .font(.az(25, .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 44, height: 48)
+                        .frame(width: 50, height: 58)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("その他")
             }
-            .padding(.horizontal, 8)
-            .bookGlassBackground(cornerRadius: 24)
+            .padding(.horizontal, 16)
+            .background(Color(.systemBackground).opacity(0.94), in: Capsule())
+            .overlay {
+                Capsule()
+                    .stroke(.primary.opacity(0.08), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 7)
         }
     }
 
-    private func detailHero(_ list: PublishedList) -> some View {
+    private func detailHero(_ list: PublishedList, safeTop: CGFloat) -> some View {
         let membership = list.membership(savedLists: savedLists, runs: runs)
         let progress = progressSummary(for: list, run: membership.run)
 
@@ -1212,7 +1233,7 @@ struct PublishedListDetailView: View {
                 checkedCount: progress.checked,
                 totalCount: progress.total
             )
-            .padding(.top, 54)
+            .padding(.top, safeTop + 72)
 
             VStack(spacing: 8) {
                 Text(list.title)
@@ -1239,6 +1260,14 @@ struct PublishedListDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
+    }
+
+    private func topPrimaryIconName(for state: PublishedListUserState) -> String {
+        switch state {
+        case .notAdded: "plus"
+        case .added: "checkmark"
+        case .completed: "checkmark.seal.fill"
+        }
     }
 
     private func spotCardsSection(_ list: PublishedList) -> some View {
@@ -2950,17 +2979,29 @@ struct AccountView: View {
     @Query(filter: #Predicate<PublishedList> { $0.deletedAt == nil })
     private var publishedLists: [PublishedList]
 
-    @AppStorage("tochikan.iCloudSyncEnabled") private var iCloudSyncEnabled = false
+    @AppStorage("tochikan.iCloudSyncEnabled") private var iCloudBackupEnabled = false
     @State private var mediaSummary = MediaStore.Summary()
+    @State private var iCloudAccountAvailability: CloudKitDataSync.AccountAvailability = .couldNotDetermine
+    @State private var didLoadICloudAccount = false
     @State private var isWorking = false
     @State private var message: String?
 
     var body: some View {
         Form {
-            Section("iCloud同期") {
-                Toggle("iCloud同期", isOn: iCloudSyncBinding)
+            Section("iCloudバックアップ") {
+                Toggle("iCloudにバックアップ", isOn: iCloudBackupBinding)
                     .disabled(!iCloudAvailable || isWorking)
-                LabeledContent("データ", value: formattedMegabytes(localSyncBytes))
+                LabeledContent("状態", value: iCloudStatusTitle)
+                Text(iCloudStatusMessage)
+                    .font(.az(12))
+                    .foregroundStyle(.secondary)
+                LabeledContent("バックアップ対象", value: formattedMegabytes(localSyncBytes))
+                Button {
+                    savePrivateBackup()
+                } label: {
+                    Label("今すぐ保存", systemImage: "icloud.and.arrow.up")
+                }
+                .disabled(!iCloudAvailable || isWorking)
             }
 
             Section("公開リスト") {
@@ -2979,6 +3020,7 @@ struct AccountView: View {
         .navigationTitle("データ管理")
         .task {
             refreshSummaries()
+            await refreshICloudAccountAvailability()
         }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") {}
@@ -2986,18 +3028,18 @@ struct AccountView: View {
     }
 
     private var iCloudAvailable: Bool {
-        FileManager.default.ubiquityIdentityToken != nil
+        didLoadICloudAccount && iCloudAccountAvailability.isAvailable
     }
 
-    private var iCloudSyncBinding: Binding<Bool> {
+    private var iCloudBackupBinding: Binding<Bool> {
         Binding(
-            get: { iCloudAvailable && iCloudSyncEnabled },
+            get: { iCloudAvailable && iCloudBackupEnabled },
             set: { newValue in
                 guard iCloudAvailable else {
-                    iCloudSyncEnabled = false
+                    iCloudBackupEnabled = false
                     return
                 }
-                iCloudSyncEnabled = newValue
+                iCloudBackupEnabled = newValue
                 if newValue {
                     savePrivateBackup()
                 }
@@ -3024,6 +3066,14 @@ struct AccountView: View {
         mediaSummary = MediaStore.summary()
     }
 
+    private func refreshICloudAccountAvailability() async {
+        iCloudAccountAvailability = await CloudKitDataSync.accountAvailability()
+        didLoadICloudAccount = true
+        if !iCloudAccountAvailability.isAvailable {
+            iCloudBackupEnabled = false
+        }
+    }
+
     private func savePrivateBackup() {
         isWorking = true
         Task {
@@ -3031,10 +3081,44 @@ struct AccountView: View {
                 _ = try await CloudKitDataSync.savePrivateBackup(context: context)
                 refreshSummaries()
             } catch {
-                iCloudSyncEnabled = false
+                iCloudBackupEnabled = false
                 message = error.localizedDescription
             }
             isWorking = false
+        }
+    }
+
+    private var iCloudStatusTitle: String {
+        guard didLoadICloudAccount else { return "確認中" }
+        switch iCloudAccountAvailability {
+        case .available:
+            return "利用できます"
+        case .noAccount:
+            return "未サインイン"
+        case .restricted:
+            return "制限中"
+        case .temporarilyUnavailable:
+            return "一時的に利用できません"
+        case .couldNotDetermine:
+            return "確認できません"
+        }
+    }
+
+    private var iCloudStatusMessage: String {
+        guard didLoadICloudAccount else {
+            return "このiPhoneのiCloud状態を確認しています。"
+        }
+        switch iCloudAccountAvailability {
+        case .available:
+            return "アプリ内ログインは不要です。このiPhoneでサインイン中のiCloudに保存します。"
+        case .noAccount:
+            return "設定アプリでApple Accountにサインインすると使えます。"
+        case .restricted:
+            return "スクリーンタイムや管理プロファイルによりiCloudが制限されています。"
+        case .temporarilyUnavailable:
+            return "iCloudが一時的に利用できません。少し時間を置いてからもう一度試してください。"
+        case .couldNotDetermine:
+            return "通信状態やiCloud設定を確認してから、もう一度開いてください。"
         }
     }
 

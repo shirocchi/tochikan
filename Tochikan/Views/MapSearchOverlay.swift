@@ -11,11 +11,15 @@ struct MapSearchOverlay: View {
     @State private var searchQuery = ""
     @Binding var searchResults: [MapPlaceCandidate]
     @State private var isSearching = false
+    @StateObject private var searchCompleter = MapPlaceSearchCompleter()
+    @State private var searchTask: Task<Void, Never>?
+    @State private var submittedSearchQuery = ""
     @State private var selectedPlace: Place?
     @State private var showingCollectionSheet = false
     
     @Binding var isSearchActive: Bool
     @Binding var selectedSearchCandidate: MapPlaceCandidate?
+    let mapCenter: CLLocationCoordinate2D?
     
     @Binding var camera: MapCameraPosition
 
@@ -28,17 +32,35 @@ struct MapSearchOverlay: View {
                 TextField("行きたい店を検索", text: $searchQuery)
                     .submitLabel(.search)
                     .onChange(of: searchQuery) { _, newValue in
-                        if !newValue.isEmpty { isSearchActive = true }
-                        if newValue.isEmpty && searchResults.isEmpty { isSearchActive = false }
+                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty { isSearchActive = true }
+                        if trimmed != submittedSearchQuery {
+                            searchTask?.cancel()
+                            isSearching = false
+                            searchResults = []
+                        }
+                        if trimmed.isEmpty {
+                            submittedSearchQuery = ""
+                            searchCompleter.clear()
+                            isSearchActive = false
+                        }
                     }
                     .onSubmit {
                         performSearch()
                     }
+                if isSearching {
+                    ProgressView()
+                        .controlSize(.small)
+                }
                 if !searchQuery.isEmpty {
                     Button {
                         searchQuery = ""
                         searchResults = []
                         isSearchActive = false
+                        isSearching = false
+                        submittedSearchQuery = ""
+                        searchTask?.cancel()
+                        searchCompleter.clear()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -51,49 +73,79 @@ struct MapSearchOverlay: View {
             .padding(.horizontal)
             .padding(.top, 16)
 
-            // 検索結果リスト
-            if !searchResults.isEmpty {
+            if showsSearchPanel {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(searchResults, id: \.id) { candidate in
-                            VStack(spacing: 0) {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(candidate.name)
-                                            .font(.az(15, .bold))
-                                        if let addr = candidate.formattedAddress {
-                                            Text(addr)
-                                                .font(.az(12))
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        Text(String(format: "%.0fm", candidate.distanceMeters))
-                                            .font(.az(11))
+                        if searchResults.isEmpty {
+                            ForEach(searchSuggestions) { suggestion in
+                                Button {
+                                    searchQuery = suggestion.title
+                                    performSearch(queryOverride: suggestion.searchQuery)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "magnifyingglass")
+                                            .font(.az(14, .semibold))
                                             .foregroundStyle(.secondary)
+                                            .frame(width: 22)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(suggestion.title)
+                                                .font(.az(15, .bold))
+                                                .foregroundStyle(.primary)
+                                            if suggestion.hasSubtitle {
+                                                Text(suggestion.subtitle)
+                                                    .font(.az(12))
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        Spacer()
                                     }
-                                    Spacer()
-                                    Button {
-                                        handleAddToCollection(candidate)
-                                    } label: {
-                                        Text("保存")
-                                            .font(.az(12, .bold))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .background(Color.accentColor)
-                                            .foregroundStyle(.white)
-                                            .clipShape(Capsule())
-                                    }
+                                    .padding(.horizontal)
+                                    .padding(.vertical, 12)
                                 }
-                                .padding(.horizontal)
-                                .padding(.vertical, 12)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    // 行全体を保存導線にする。
-                                    handleAddToCollection(candidate)
-                                }
+                                .buttonStyle(.plain)
                                 Divider().padding(.leading)
                             }
-                            .background(Color(.systemBackground).opacity(0.95))
+                        } else {
+                            ForEach(searchResults, id: \.id) { candidate in
+                                VStack(spacing: 0) {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(candidate.name)
+                                                .font(.az(15, .bold))
+                                            if let addr = candidate.formattedAddress {
+                                                Text(addr)
+                                                    .font(.az(12))
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                            Text(String(format: "%.0fm", candidate.distanceMeters))
+                                                .font(.az(11))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Button {
+                                            handleAddToCollection(candidate)
+                                        } label: {
+                                            Text("保存")
+                                                .font(.az(12, .bold))
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(Color.accentColor)
+                                                .foregroundStyle(.white)
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+                                    .padding(.horizontal)
+                                    .padding(.vertical, 12)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        handleAddToCollection(candidate)
+                                    }
+                                    Divider().padding(.leading)
+                                }
+                                .background(Color(.systemBackground).opacity(0.95))
+                            }
                         }
                     }
                     .background(.regularMaterial)
@@ -116,22 +168,68 @@ struct MapSearchOverlay: View {
                 selectedSearchCandidate = nil
             }
         }
+        .task(id: completionRefreshKey) {
+            await refreshSearchSuggestions()
+        }
+        .onDisappear {
+            searchTask?.cancel()
+        }
     }
 
-    private func performSearch() {
-        guard !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+    private var trimmedSearchQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchCoordinate: CLLocationCoordinate2D {
+        mapCenter ?? locationManager.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: 35.6812, longitude: 139.7671)
+    }
+
+    private var completionRefreshKey: String {
+        let coordinate = searchCoordinate
+        let latitude = (coordinate.latitude * 1_000).rounded() / 1_000
+        let longitude = (coordinate.longitude * 1_000).rounded() / 1_000
+        return "\(trimmedSearchQuery)|\(latitude)|\(longitude)"
+    }
+
+    private var searchSuggestions: [MapSearchCompletionSuggestion] {
+        guard searchResults.isEmpty, !trimmedSearchQuery.isEmpty else { return [] }
+        return Array(searchCompleter.suggestions.prefix(6))
+    }
+
+    private var showsSearchPanel: Bool {
+        !searchResults.isEmpty || !searchSuggestions.isEmpty
+    }
+
+    private func refreshSearchSuggestions() async {
+        let query = trimmedSearchQuery
+        guard !query.isEmpty else {
+            searchCompleter.clear()
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(180))
+        guard !Task.isCancelled else { return }
+        searchCompleter.update(query: query, near: searchCoordinate)
+    }
+
+    private func performSearch(queryOverride: String? = nil) {
+        let query = (queryOverride ?? searchQuery).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        let submittedQuery = trimmedSearchQuery
+        submittedSearchQuery = submittedQuery
         isSearching = true
         isSearchActive = true
-        
-        // ユーザーの現在地または仮の座標(東京)を基準とする
-        let coordinate = locationManager.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: 35.6812, longitude: 139.7671)
-        
-        Task {
+        searchCompleter.clear()
+
+        let coordinate = searchCoordinate
+        searchTask?.cancel()
+        searchTask = Task {
             // 店名検索は距離で落とさず、MapKit の候補順をアプリ側の関連度ソートに任せる。
-            let results = await MapPlaceLookupService.search(query: searchQuery, near: coordinate)
+            let results = await MapPlaceLookupService.search(query: query, near: coordinate)
+            guard !Task.isCancelled else { return }
             let finalResults = Array(results.prefix(10))
 
             await MainActor.run {
+                guard self.submittedSearchQuery == submittedQuery else { return }
                 self.searchResults = finalResults
                 self.isSearching = false
                 
