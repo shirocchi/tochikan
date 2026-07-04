@@ -127,15 +127,9 @@ struct MapSearchOverlay: View {
         let coordinate = locationManager.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: 35.6812, longitude: 139.7671)
         
         Task {
-            var results = await MapPlaceLookupService.search(query: searchQuery, near: coordinate)
-            
-            // 10km圏内、近い順、最大10個に絞り込み
-            results = results
-                .filter { $0.distanceMeters <= 10000 }
-                .sorted { $0.distanceMeters < $1.distanceMeters }
-            results = Array(results.prefix(10))
-            
-            let finalResults = results
+            // 店名検索は距離で落とさず、MapKit の候補順をアプリ側の関連度ソートに任せる。
+            let results = await MapPlaceLookupService.search(query: searchQuery, near: coordinate)
+            let finalResults = Array(results.prefix(10))
 
             await MainActor.run {
                 self.searchResults = finalResults
@@ -145,9 +139,9 @@ struct MapSearchOverlay: View {
                     var minLat = finalResults[0].latitude
                     var maxLat = finalResults[0].latitude
                     var minLon = finalResults[0].longitude
-                    var maxLon = results[0].longitude
+                    var maxLon = finalResults[0].longitude
                     
-                    for r in results {
+                    for r in finalResults {
                         minLat = min(minLat, r.latitude)
                         maxLat = max(maxLat, r.latitude)
                         minLon = min(minLon, r.longitude)

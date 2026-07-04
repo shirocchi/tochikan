@@ -64,22 +64,88 @@ enum MapPlaceLookupService {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
+        let origin = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        let searchRegions: [CLLocationDistance] = [3_000, 30_000, 80_000]
+        var candidates: [MapPlaceCandidate] = []
+
+        for meters in searchRegions {
+            let results = await search(query: trimmed,
+                                       near: coordinate,
+                                       regionMeters: meters,
+                                       origin: origin)
+            candidates.append(contentsOf: results)
+            if candidates.contains(where: { isStrongMatch($0, query: trimmed) }) {
+                break
+            }
+        }
+
+        return deduplicated(candidates)
+            .sorted { lhs, rhs in
+                let lhsScore = relevanceScore(lhs, query: trimmed)
+                let rhsScore = relevanceScore(rhs, query: trimmed)
+                if lhsScore != rhsScore { return lhsScore < rhsScore }
+                return lhs.distanceMeters < rhs.distanceMeters
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    private static func search(query: String,
+                               near coordinate: CLLocationCoordinate2D,
+                               regionMeters: CLLocationDistance,
+                               origin: CLLocation) async -> [MapPlaceCandidate] {
         let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = trimmed
+        request.naturalLanguageQuery = query
+        request.resultTypes = .pointOfInterest
         request.region = MKCoordinateRegion(center: coordinate,
-                                            latitudinalMeters: 3000, longitudinalMeters: 3000)
+                                            latitudinalMeters: regionMeters,
+                                            longitudinalMeters: regionMeters)
 
         do {
             let response = try await MKLocalSearch(request: request).start()
-            let origin = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
             return response.mapItems
                 .compactMap { candidate(from: $0, origin: origin, radiusMeters: .greatestFiniteMagnitude) }
-                .sorted { $0.distanceMeters < $1.distanceMeters }
-                .prefix(limit)
-                .map { $0 }
         } catch {
             return []
         }
+    }
+
+    private static func deduplicated(_ candidates: [MapPlaceCandidate]) -> [MapPlaceCandidate] {
+        var seen = Set<String>()
+        var unique: [MapPlaceCandidate] = []
+
+        for candidate in candidates {
+            let roundedLatitude = (candidate.latitude * 100_000).rounded() / 100_000
+            let roundedLongitude = (candidate.longitude * 100_000).rounded() / 100_000
+            let key = candidate.mapItemIdentifier ?? "\(candidate.name)-\(roundedLatitude)-\(roundedLongitude)"
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+            unique.append(candidate)
+        }
+
+        return unique
+    }
+
+    private static func relevanceScore(_ candidate: MapPlaceCandidate, query: String) -> Int {
+        let candidateName = normalized(candidate.name)
+        let query = normalized(query)
+        guard !query.isEmpty else { return 4 }
+
+        if candidateName == query { return 0 }
+        if candidateName.contains(query) { return 1 }
+        if query.contains(candidateName), candidateName.count >= 3 { return 2 }
+        return 3
+    }
+
+    private static func isStrongMatch(_ candidate: MapPlaceCandidate, query: String) -> Bool {
+        relevanceScore(candidate, query: query) <= 1
+    }
+
+    private static func normalized(_ value: String) -> String {
+        value
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "　", with: "")
     }
 
     private static func candidate(from item: MKMapItem,

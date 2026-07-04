@@ -67,18 +67,18 @@ struct ListBooksHomeView: View {
             }
             .scrollIndicators(.hidden)
             .allowsHitTesting(config.selectedItem == nil)
-        }
-        .toolbar(.hidden, for: .navigationBar)
-        .task {
-            ensureCommunityTemplatesMaterialized()
-            migrateDownloadedListsToUserLists()
-        }
-        .overlay {
+
             if config.selectedItem != nil {
                 ListBooksDetailOverlay(
                     config: $config
                 )
             }
+        }
+        .coordinateSpace(name: ListBooksHeroMetrics.coordinateSpaceName)
+        .toolbar(.hidden, for: .navigationBar)
+        .task {
+            ensureCommunityTemplatesMaterialized()
+            migrateDownloadedListsToUserLists()
         }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
@@ -94,61 +94,38 @@ struct ListBooksHomeView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("リスト")
-                    .font(.az(34, .bold))
-                    .foregroundStyle(.primary)
-
-                Text("自分のテーマと公開スナップショット")
-                    .font(.az(14, .semibold))
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            HStack(spacing: 16) {
+        TochikanPageHeader(title: "リスト", subtitle: "自分のテーマと公開スナップショット") {
+            TochikanPageHeaderActionGroup {
                 Image(systemName: "magnifyingglass")
-                    .font(.az(24, .semibold))
+                    .font(.az(TochikanDesign.FontSize.headerIcon, .semibold))
                     .accessibilityLabel("探す")
 
                 Button {
                     presentedSheet = .createUserList
                 } label: {
                     Image(systemName: "plus")
-                        .font(.az(27, .semibold))
+                        .font(.az(TochikanDesign.FontSize.actionIcon, .semibold))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("リストを作成")
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 18)
-            .frame(height: 58)
-            .background(.white, in: Capsule())
-            .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 5)
-            .overlay {
-                Capsule()
-                    .stroke(.black.opacity(0.08), lineWidth: 1)
-            }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
     }
 
     private var emptyState: some View {
         VStack(spacing: 14) {
             Image(systemName: "square.grid.2x2")
-                .font(.az(38, .semibold))
+                .font(.az(TochikanDesign.FontSize.sectionTitle, .semibold))
                 .foregroundStyle(.secondary)
 
             Text("まだリストがありません")
-                .font(.az(20, .bold))
+                .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
 
             Button {
                 presentedSheet = .createUserList
             } label: {
                 Text("最初のリストを作る")
-                    .font(.az(16, .bold))
+                    .font(.az(TochikanDesign.FontSize.body, .bold))
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
             }
@@ -163,11 +140,11 @@ struct ListBooksHomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.az(31, .bold))
+                    .font(.az(TochikanDesign.FontSize.sectionTitle, .bold))
                     .foregroundStyle(.primary)
 
                 Text(subtitle)
-                    .font(.az(15, .semibold))
+                    .font(.az(TochikanDesign.FontSize.pageSubtitle, .semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -421,39 +398,35 @@ private struct ListBooksShelfCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 shelfCover
-                    .onGeometryChange(for: CGSize.self) {
-                        $0.size
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(ListBooksHeroMetrics.coordinateSpaceName))
                     } action: { newValue in
-                        coverSize = newValue
-                        config.sourceCoverSizesByID[item.id] = newValue
+                        frameRect = newValue
+                        coverSize = newValue.size
+                        config.sourceFramesByID[item.id] = newValue
+                        config.sourceCoverSizesByID[item.id] = newValue.size
+                        if config.selectedItem?.id == item.id {
+                            config.sourceFrame = newValue
+                            config.sourceCoverSize = newValue.size
+                        }
                     }
             }
         }
         .buttonStyle(ListBooksShelfPressStyle())
         .contentShape(.rect)
-        .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .global)
-        } action: { newValue in
-            frameRect = newValue
-            config.sourceFramesByID[item.id] = newValue
-            if config.selectedItem?.id == item.id {
-                config.sourceFrame = newValue
-            }
-        }
         .onChange(of: config.scrollPosition.viewID(type: String.self)) { _, newValue in
             guard newValue == item.id else { return }
             config.selectedItem = item
             config.sourceFrame = frameRect
+            config.sourceCoverSize = coverSize
         }
     }
 
     @ViewBuilder
     private var shelfCover: some View {
-        ListBooksCoverView(item: item)
+        ListBooksCoverSurface(item: item, size: ListBooksHeroMetrics.shelfCoverSize)
             .opacity(isInOpeningShelf ? 0 : 1)
             .animation(.none, value: config.showDetailView)
-            .frame(width: ListBooksHeroMetrics.shelfCoverSize.width, height: ListBooksHeroMetrics.shelfCoverSize.height)
-            .shadow(color: .black.opacity(0.16), radius: 14, x: 0, y: 9)
     }
 
     private var isInOpeningShelf: Bool {
@@ -503,7 +476,6 @@ private struct ListBooksDetailOverlay: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let safeArea = geometry.safeAreaInsets
             let parentPadding: CGFloat = 15
             let overlayItems = config.detailItems.isEmpty ? config.selectedItem.map { [$0] } ?? [] : config.detailItems
             let progress = config.openProgress
@@ -524,7 +496,6 @@ private struct ListBooksDetailOverlay: View {
                             size: geometry.size,
                             sourceFrame: config.sourceFramesByID[item.id] ?? (item.id == config.selectedItem?.id ? config.sourceFrame : .zero),
                             sourceCoverSize: config.sourceCoverSizesByID[item.id] ?? config.sourceCoverSize,
-                            safeAreaTop: safeArea.top,
                             relativePageIndex: index - activeIndex,
                             config: $config,
                             isScrolled: { scrolled in
@@ -598,7 +569,6 @@ private struct ListBooksDetailCard: View {
     let size: CGSize
     let sourceFrame: CGRect
     let sourceCoverSize: CGSize
-    let safeAreaTop: CGFloat
     let relativePageIndex: Int
     @Binding var config: ListBooksHeroConfig
     let isScrolled: (Bool) -> Void
@@ -768,7 +738,7 @@ private struct ListBooksDetailCard: View {
         let sourceCoverSize = hasSourceFrame ? sourceCoverSize : coverSize
         let sourceCenter = CGPoint(
             x: sourceFrame.midX,
-            y: sourceFrame.midY - safeAreaTop
+            y: sourceFrame.midY
         )
         let sourceScaleX = sourceCoverSize.width / max(coverSize.width, 1)
         let sourceScaleY = sourceCoverSize.height / max(coverSize.height, 1)
@@ -917,11 +887,7 @@ private struct ListBooksDetailCard: View {
     private var detailCover: some View {
         let coverSize = ListBooksHeroMetrics.detailCoverSize(for: size)
 
-        ListBooksCoverView(item: item)
-            .frame(width: coverSize.width, height: coverSize.height)
-            .opacity(1)
-            .shadow(color: .black.opacity(0.22), radius: 24, x: 0, y: 18)
-            .padding(.top, 4)
+        ListBooksCoverSurface(item: item, size: coverSize)
     }
 
     @ViewBuilder
@@ -930,7 +896,6 @@ private struct ListBooksDetailCard: View {
 
         Color.clear
             .frame(width: coverSize.width, height: coverSize.height)
-            .padding(.top, 4)
     }
 
     private var infoPanel: some View {
@@ -973,14 +938,14 @@ private struct ListBooksDetailCard: View {
         VStack(alignment: .leading, spacing: 26) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Progress")
-                    .font(.az(28, .bold))
+                    .font(.az(TochikanDesign.FontSize.sectionTitle, .bold))
 
                 ListBooksContributionGrid(spots: item.spots)
             }
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Places")
-                    .font(.az(28, .bold))
+                    .font(.az(TochikanDesign.FontSize.sectionTitle, .bold))
 
                 VStack(spacing: 0) {
                     ForEach(item.spots.prefix(8)) { spot in
@@ -990,11 +955,11 @@ private struct ListBooksDetailCard: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(spot.name)
-                                    .font(.az(15, .bold))
+                                    .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
                                     .lineLimit(1)
                                 if !spot.note.isEmpty {
                                     Text(spot.note)
-                                        .font(.az(12, .semibold))
+                                        .font(.az(TochikanDesign.FontSize.meta, .semibold))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
@@ -1003,7 +968,7 @@ private struct ListBooksDetailCard: View {
                             Spacer()
 
                             Image(systemName: spot.isDone ? "checkmark.circle.fill" : "circle")
-                                .font(.az(20, .semibold))
+                                .font(.az(TochikanDesign.FontSize.navIcon, .semibold))
                                 .foregroundStyle(spot.isDone ? .green : .secondary.opacity(0.38))
                         }
                         .padding(.vertical, 11)
@@ -1016,6 +981,24 @@ private struct ListBooksDetailCard: View {
                 }
             }
         }
+    }
+}
+
+private struct ListBooksCoverSurface: View {
+    let item: ListBooksItem
+    let size: CGSize
+
+    var body: some View {
+        ListBooksCoverView(item: item)
+            .frame(width: size.width, height: size.height)
+            .shadow(color: TochikanDesign.Shadow.card.color,
+                    radius: TochikanDesign.Shadow.card.radius * scale,
+                    x: TochikanDesign.Shadow.card.x,
+                    y: TochikanDesign.Shadow.card.y * scale)
+    }
+
+    private var scale: CGFloat {
+        max(size.width / ListBooksHeroMetrics.shelfCoverSize.width, 0.01)
     }
 }
 
@@ -1328,6 +1311,7 @@ private struct ListBooksHeroConfig {
 }
 
 private enum ListBooksHeroMetrics {
+    static let coordinateSpaceName = "ListBooksHeroSpace"
     static let fixedHeaderHeight: CGFloat = 52
     static let horizontalPagingLockOffset: CGFloat = 72
     static let shelfCoverSize = CGSize(width: 166, height: 226)
@@ -1342,7 +1326,7 @@ private enum ListBooksHeroMetrics {
 
     static func detailCoverCenterY(for size: CGSize) -> CGFloat {
         let coverSize = detailCoverSize(for: size)
-        return 15 + fixedHeaderHeight + 14 + 4 + (coverSize.height / 2)
+        return 15 + fixedHeaderHeight + 14 + (coverSize.height / 2)
     }
 
     static func cardShellOpacity(_ progress: CGFloat) -> CGFloat {

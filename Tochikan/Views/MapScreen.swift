@@ -226,7 +226,7 @@ struct MapScreen: View {
                 }
             } label: {
                 Image(systemName: walk.isActive ? "figure.walk.motion" : "figure.walk")
-                    .font(.az(17))
+                    .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
                     .foregroundStyle(walk.isActive ? Color.accentColor : Color.primary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -237,7 +237,7 @@ struct MapScreen: View {
                 Button { showImporter = true } label: { Label("データを読み込む", systemImage: "square.and.arrow.down") }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.az(17))
+                    .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -254,7 +254,7 @@ struct MapScreen: View {
                 }
             } label: {
                 Image(systemName: "map")
-                    .font(.az(17))
+                    .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -275,7 +275,7 @@ struct MapScreen: View {
     private func circleButton(systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.az(17))
+                .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

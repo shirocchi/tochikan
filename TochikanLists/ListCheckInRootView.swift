@@ -108,15 +108,19 @@ struct ListCheckInRootView: View {
                                                           set: { if !$0 { router.message = nil } })) {
             Button("OK") {}
         }
+        .clipped()
     }
 
     @ViewBuilder
-    private func tabLayer<Content: View>(_ tab: ListCheckInTab, @ViewBuilder content: () -> Content) -> some View {
-        content()
-            .opacity(selectedTab == tab ? 1 : 0)
-            .allowsHitTesting(selectedTab == tab)
-            .accessibilityHidden(selectedTab != tab)
-            .zIndex(selectedTab == tab ? 1 : 0)
+    private func tabLayer<Content: View>(_ tab: ListCheckInTab, @ViewBuilder content: @escaping () -> Content) -> some View {
+        GeometryReader { geometry in
+            content()
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .offset(x: tabOffset(for: tab, width: geometry.size.width))
+        }
+        .allowsHitTesting(selectedTab == tab)
+        .accessibilityHidden(selectedTab != tab)
+        .zIndex(selectedTab == tab ? 1 : 0)
     }
 
     private var homeSelectedTab: Binding<ListCheckInTab> {
@@ -148,8 +152,21 @@ struct ListCheckInRootView: View {
 
     private func showTab(_ tab: ListCheckInTab) {
         guard tab != .capture else { return }
-        selectedTab = tab
+        guard selectedTab != tab else { return }
+        withAnimation(.spring(duration: 0.32, bounce: 0.10)) {
+            selectedTab = tab
+        }
     }
+
+    private func tabOffset(for tab: ListCheckInTab, width: CGFloat) -> CGFloat {
+        CGFloat(tabIndex(tab) - tabIndex(selectedTab)) * width
+    }
+
+    private func tabIndex(_ tab: ListCheckInTab) -> Int {
+        Self.pageTabs.firstIndex(of: tab) ?? 0
+    }
+
+    private static let pageTabs: [ListCheckInTab] = [.home, .active, .map, .history]
 
     private var currentCoordinate: CLLocationCoordinate2D {
         locationManager.currentLocation?.coordinate ?? Self.fallbackCenter

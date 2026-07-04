@@ -22,7 +22,7 @@ struct VisitPhotoCard<Media: View>: View {
         categoryText: String? = nil,
         categorySystemImage: String? = nil,
         tags: [String] = [],
-        cornerRadius: CGFloat = 8,
+        cornerRadius: CGFloat = TochikanDesign.Radius.card,
         onTitleTap: (() -> Void)? = nil,
         @ViewBuilder media: () -> Media
     ) {
@@ -77,11 +77,11 @@ struct VisitPhotoCard<Media: View>: View {
         }
         .aspectRatio(VisitPhotoLayout.paperAspectRatio, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
+        .tochikanShadow(TochikanDesign.Shadow.card)
     }
 
     private func paperInfo(width: CGFloat, sideInset: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: max(4, width * 0.014)) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 titleContent
                     .layoutPriority(1)
@@ -90,12 +90,12 @@ struct VisitPhotoCard<Media: View>: View {
 
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(timestamp)
-                        .font(.az(max(13, width * 0.042), .bold))
+                        .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
                         .monospacedDigit()
                         .foregroundStyle(.black.opacity(0.88))
                     if let dateText, !dateText.isEmpty {
                         Text(dateText)
-                            .font(.az(max(8, width * 0.024), .semibold))
+                            .font(.az(TochikanDesign.FontSize.smallMeta, .semibold))
                             .lineLimit(1)
                             .foregroundStyle(.black.opacity(0.45))
                     }
@@ -104,7 +104,7 @@ struct VisitPhotoCard<Media: View>: View {
 
             if !trimmedCaption.isEmpty {
                 Text(trimmedCaption)
-                    .font(.az(max(10, width * 0.03), .semibold))
+                    .font(.az(TochikanDesign.FontSize.meta, .semibold))
                     .foregroundStyle(.black.opacity(0.64))
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
@@ -116,13 +116,13 @@ struct VisitPhotoCard<Media: View>: View {
 
             HStack(spacing: 8) {
                 Text("TOCHIKAN")
-                    .font(.az(max(7, width * 0.022), .semibold))
+                    .font(.az(9, .semibold))
                     .tracking(1.5)
                     .foregroundStyle(.black.opacity(0.34))
                 Spacer(minLength: 0)
                 if !tags.isEmpty {
                     Text(tags.prefix(2).map { "#\($0)" }.joined(separator: " "))
-                        .font(.az(max(8, width * 0.024), .semibold))
+                        .font(.az(TochikanDesign.FontSize.smallMeta, .semibold))
                         .foregroundStyle(.black.opacity(0.42))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -174,7 +174,7 @@ struct VisitPhotoCard<Media: View>: View {
                         .minimumScaleFactor(0.68)
                 }
             }
-            .font(.az(10, .bold))
+            .font(.az(TochikanDesign.FontSize.smallMeta, .bold))
             .foregroundStyle(.black.opacity(0.45))
         }
     }

@@ -88,15 +88,19 @@ struct RootTabView: View {
         .alert(router.message ?? "", isPresented: Binding(get: { router.message != nil }, set: { if !$0 { router.message = nil } })) {
             Button("OK") {}
         }
+        .clipped()
     }
 
     @ViewBuilder
-    private func tabLayer<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {
-        content()
-            .opacity(selectedTab == tab ? 1 : 0)
-            .allowsHitTesting(selectedTab == tab)
-            .accessibilityHidden(selectedTab != tab)
-            .zIndex(selectedTab == tab ? 1 : 0)
+    private func tabLayer<Content: View>(_ tab: AppTab, @ViewBuilder content: @escaping () -> Content) -> some View {
+        GeometryReader { geometry in
+            content()
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .offset(x: tabOffset(for: tab, width: geometry.size.width))
+        }
+        .allowsHitTesting(selectedTab == tab)
+        .accessibilityHidden(selectedTab != tab)
+        .zIndex(selectedTab == tab ? 1 : 0)
     }
 
     private var rootNavigationItems: [BottomNavigationItem<AppTab>] {
@@ -124,8 +128,21 @@ struct RootTabView: View {
 
     private func showTab(_ tab: AppTab) {
         guard tab != .capture else { return }
-        selectedTab = tab
+        guard selectedTab != tab else { return }
+        withAnimation(.spring(duration: 0.32, bounce: 0.10)) {
+            selectedTab = tab
+        }
     }
+
+    private func tabOffset(for tab: AppTab, width: CGFloat) -> CGFloat {
+        CGFloat(tabIndex(tab) - tabIndex(selectedTab)) * width
+    }
+
+    private func tabIndex(_ tab: AppTab) -> Int {
+        Self.pageTabs.firstIndex(of: tab) ?? 0
+    }
+
+    private static let pageTabs: [AppTab] = [.map, .lists, .records, .profile]
 
     /// Live Activity / ウィジェットの「撮る」: finder を開いて開始。閉じたら地図へ。
     private func handleCaptureRequest() {
@@ -190,9 +207,12 @@ private struct RecordsHomeView: View {
     private let calendar = Calendar.current
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            TochikanPageHeader(title: "visit", subtitle: "写真と場所の記録")
+
             if pins.isEmpty {
                 ContentUnavailableView("まだvisitがありません", systemImage: "camera.badge.clock")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 0) {
                     Picker("表示", selection: $mode) {
@@ -213,7 +233,8 @@ private struct RecordsHomeView: View {
                 }
             }
         }
-        .navigationTitle("visit")
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: pins.map(\.id)) { await loadCovers() }
         .onChange(of: pins) { _, _ in
             Task { await loadCovers() }
@@ -270,7 +291,7 @@ private struct RecordsHomeView: View {
             ZStack {
                 Color(.secondarySystemBackground)
                 Image(systemName: pin.category?.symbolName ?? "camera.fill")
-                    .font(.az(42, .bold))
+                    .font(.az(TochikanDesign.FontSize.sectionTitle, .bold))
                     .foregroundStyle(pin.category?.tint ?? Color.accentColor)
             }
         }
@@ -284,13 +305,13 @@ private struct RecordsHomeView: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: 58, height: 58)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
         } else {
             Image(systemName: pin.category?.symbolName ?? "camera.fill")
-                .font(.az(20, .bold))
+                .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
                 .foregroundStyle(.white)
                 .frame(width: 58, height: 58)
-                .background(pin.category?.tint ?? Color.accentColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(pin.category?.tint ?? Color.accentColor, in: RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
         }
     }
 
@@ -403,7 +424,6 @@ private struct CalendarHomeView: View {
                 }
             }
         }
-        .navigationTitle("calendar")
         .onAppear {
             Task { await loadCovers() }
         }
@@ -417,7 +437,7 @@ private struct CalendarHomeView: View {
     private func monthSection(_ month: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(monthTitle(month))
-                .font(.az(18, .bold))
+                .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
 
             HStack(spacing: 6) {
                 ForEach(weekdaySymbols, id: \.self) { s in
@@ -461,12 +481,12 @@ private struct CalendarHomeView: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: 46, height: 58)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.85), lineWidth: 1.5))
+                    .clipShape(RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous).stroke(.white.opacity(0.85), lineWidth: 1.5))
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
             }
             Text("\(calendar.component(.day, from: day))")
-                .font(.az(14, hasPins ? .bold : .regular))
+                .font(.az(TochikanDesign.FontSize.body, hasPins ? .bold : .regular))
                 .foregroundStyle(image != nil ? Color.white : (hasPins ? Color.primary : Color.secondary))
                 .shadow(color: image != nil ? .black.opacity(0.6) : .clear, radius: 2)
         }
@@ -1472,40 +1492,83 @@ private struct ProfileHomeView: View {
     private var collections: [UserCollection]
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 14) {
-                    Text("🍽")
-                        .font(.az(32))
-                        .frame(width: 56, height: 56)
-                        .background(Color.accentColor.opacity(0.12), in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("自分のmaplist")
-                            .font(.az(18, .bold))
-                        Text(shortLocalId)
-                            .font(.az(12))
-                            .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            TochikanPageHeader(title: "マイ", subtitle: "自分の記録と設定")
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    profileIdentityCard
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        TochikanSectionHeader("サマリー")
+                        LazyVGrid(columns: summaryColumns, spacing: 10) {
+                            ProfileSummaryCard(title: "保存した店", value: "\(places.count)", systemImage: "mappin.and.ellipse")
+                            ProfileSummaryCard(title: "チェックイン", value: "\(pins.count)", systemImage: "camera.fill")
+                            ProfileSummaryCard(title: "訪問済み", value: "\(visitedPlaceCount)", systemImage: "checkmark.circle.fill")
+                            ProfileSummaryCard(title: "リスト", value: "\(collections.count)", systemImage: "list.bullet.rectangle")
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        TochikanSectionHeader("設定")
+                        VStack(spacing: 0) {
+                            NavigationLink(destination: AccountView()) {
+                                ProfileSettingsRow(title: "データ管理",
+                                                   subtitle: "iCloud同期と公開リスト",
+                                                   systemImage: "externaldrive.connected.to.line.below")
+                            }
+                            .buttonStyle(.plain)
+
+                            Divider()
+                                .padding(.leading, 54)
+
+                            ProfileSettingsRow(title: "写真・動画",
+                                               subtitle: "端末内に保存",
+                                               systemImage: "photo.stack")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
+                        .tochikanShadow(TochikanDesign.Shadow.small)
                     }
                 }
-                .padding(.vertical, 4)
-            }
-
-            Section("サマリー") {
-                LabeledContent("保存した店", value: "\(places.count)")
-                LabeledContent("チェックイン", value: "\(pins.count)")
-                LabeledContent("訪問済みの店", value: "\(visitedPlaceCount)")
-                LabeledContent("リスト", value: "\(collections.count)")
-            }
-
-            Section("設定") {
-                NavigationLink(destination: AccountView()) {
-                    Label("データ管理", systemImage: "externaldrive.connected.to.line.below")
-                }
-                Label("写真・動画は端末内に保存", systemImage: "photo.stack")
-                    .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+                .padding(.bottom, 120)
             }
         }
-        .navigationTitle("マイ")
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var summaryColumns: [GridItem] {
+        [
+            GridItem(.flexible(), spacing: 10),
+            GridItem(.flexible(), spacing: 10)
+        ]
+    }
+
+    private var profileIdentityCard: some View {
+        HStack(spacing: 14) {
+            Text("🍽")
+                .font(.az(TochikanDesign.FontSize.sectionTitle))
+                .frame(width: 56, height: 56)
+                .background(Color.accentColor.opacity(0.12), in: Circle())
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("自分のmaplist")
+                    .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
+                    .foregroundStyle(.primary)
+                Text(shortLocalId)
+                    .font(.az(TochikanDesign.FontSize.meta, .semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+        }
+        .padding(16)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
+        .tochikanShadow(TochikanDesign.Shadow.small)
     }
 
     private var visitedPlaceCount: Int {
@@ -1514,5 +1577,77 @@ private struct ProfileHomeView: View {
 
     private var shortLocalId: String {
         "Local ID " + String(LocalIdentity.current.uuidString.prefix(8))
+    }
+}
+
+private struct TochikanSectionHeader: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.az(TochikanDesign.FontSize.sectionTitle, .bold))
+            .foregroundStyle(.primary)
+    }
+}
+
+private struct ProfileSummaryCard: View {
+    let title: String
+    let value: String
+    let systemImage: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.az(TochikanDesign.FontSize.headerIcon, .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 34, height: 34, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(value)
+                    .font(.az(TochikanDesign.FontSize.sectionTitle, .bold))
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+                Text(title)
+                    .font(.az(TochikanDesign.FontSize.meta, .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
+        .tochikanShadow(TochikanDesign.Shadow.small)
+    }
+}
+
+private struct ProfileSettingsRow: View {
+    let title: String
+    let subtitle: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.az(TochikanDesign.FontSize.cardTitle, .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 42, height: 42)
+                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
+                    .foregroundStyle(.primary)
+                Text(subtitle)
+                    .font(.az(TochikanDesign.FontSize.meta, .semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 }
