@@ -15,7 +15,6 @@ struct MapSearchOverlay: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var submittedSearchQuery = ""
     @State private var selectedPlace: Place?
-    @State private var showingCollectionSheet = false
     
     @Binding var isSearchActive: Bool
     @Binding var selectedSearchCandidate: MapPlaceCandidate?
@@ -157,10 +156,8 @@ struct MapSearchOverlay: View {
                 .frame(maxHeight: 300)
             }
         }
-        .sheet(isPresented: $showingCollectionSheet) {
-            if let place = selectedPlace {
-                PlaceCollectionManagerView(place: place)
-            }
+        .sheet(item: $selectedPlace) { place in
+            PlaceCollectionManagerView(place: place)
         }
         .onChange(of: selectedSearchCandidate) { _, newValue in
             if let candidate = newValue {
@@ -258,7 +255,6 @@ struct MapSearchOverlay: View {
     private func handleAddToCollection(_ candidate: MapPlaceCandidate) {
         let place = resolvePlace(for: candidate)
         self.selectedPlace = place
-        self.showingCollectionSheet = true
     }
 
     private func resolvePlace(for candidate: MapPlaceCandidate) -> Place {

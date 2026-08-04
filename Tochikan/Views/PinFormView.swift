@@ -4,13 +4,13 @@ import PhotosUI
 import CoreLocation
 import AVFoundation
 import AudioToolbox
-import AVKit
+import UIKit
 
 // ViewfinderAspectPreferenceKey / FilmMode / フィルムプレビュー部品は FilmFinder.swift に共通化
 
 /// 記録/編集フォーム(new/edit 共有)。
 ///
-/// 入力は最小・任意:写真(カメラ/ライブラリ・複数・代表写真選択)、音声(環境音)、コメント。
+/// 入力は最小・任意:写真(カメラ/ライブラリ・複数・代表写真選択)、タイトル、メモ。
 /// 保存時にバックグラウンドで AI ラベリング + 逆ジオコーディングを走らせる(街歩きを止めない)。
 ///
 /// 次の小ステップで追加予定: Place 近接まとめ提案 / AI への画像入力(iOS 27)。
@@ -31,34 +31,22 @@ struct PinFormView: View {
     enum GroupTarget: Equatable { case none, place(UUID), pin(UUID), mapPlace(String) }
     @State private var groupTarget: GroupTarget = .none
 
+    @State private var title = ""
     @State private var comment = ""
     @State private var draftPhotos: [DraftPhoto] = []
-    @State private var draftAudioClips: [DraftAudioClip] = []
     @State private var coverPhotoId: UUID?
 
     @State private var pickerItems: [PhotosPickerItem] = []
-    @State private var recorder = AudioRecorder()
-    @State private var hasAudioPermission = false
 
     @State private var editingPin: Pin?
     @State private var isSaving = false
-    @FocusState private var commentFocused: Bool
+    @FocusState private var titleFocused: Bool
 
-    @State private var detectedFace = false
-    @State private var personNames: [String] = []
-    @State private var newPersonName = ""
-    @State private var showArtifactList = false
     @State private var mapPlaceCandidates: [MapPlaceCandidate] = []
     @State private var isLoadingMapPlaceCandidates = false
     @State private var didLoadMapPlaceCandidates = false
 
-    // ぴこり風カメラ(島が拡張してファインダーが開く)
-    enum CaptureMode: String, CaseIterable, Identifiable {
-        case normal = "通常", video = "動画"
-        var id: String { rawValue }
-    }
     @State private var finderOpen: Bool
-    @State private var captureMode: CaptureMode = .normal
     @State private var camera = InstantCameraSession()
     @State private var cameraAuthorized = false
     @State private var cameraConfigured = false
@@ -68,6 +56,9 @@ struct PinFormView: View {
     // ファインダー展開量(0=閉, 1=開)の単一連続値。ドラッグ中は指追従、離したら1回だけアニメ。
     @State private var finderProgress: CGFloat
     @State private var cameraReveal: CGFloat        // カメラ映像の出現(黒パネルと分離)
+    @State private var presentationProgress: CGFloat = 0
+    @State private var controlMorphProgress: CGFloat = 0
+    @State private var isFinishing = false
     @State private var dragBaseProgress: CGFloat = 0
     @State private var isFinderDragging = false
     @State private var filmMode: FilmMode = .film
@@ -76,8 +67,6 @@ struct PinFormView: View {
     @State private var asciiFrame = ""
     @State private var ditherPreviewFrame: UIImage?
     @State private var viewfinderAspectRatio: CGFloat = VisitPhotoLayout.photoAspectRatio
-    @Namespace private var recordNamespace
-
     init(
         mode: PinFormMode,
         startsFinderOpen: Bool = false,
@@ -85,13 +74,20 @@ struct PinFormView: View {
         onDismiss: (() -> Void)? = nil
     ) {
         self.mode = mode
-        self.startsFinderOpen = startsFinderOpen
+        let shouldStartFinderOpen: Bool
+        if case .new = mode {
+            shouldStartFinderOpen = true
+        } else {
+            shouldStartFinderOpen = startsFinderOpen
+        }
+
+        self.startsFinderOpen = shouldStartFinderOpen
         self.preferredPlaceId = preferredPlaceId
         self.onDismiss = onDismiss
         _groupTarget = State(initialValue: preferredPlaceId.map(GroupTarget.place) ?? .none)
-        _finderOpen = State(initialValue: startsFinderOpen)
-        _finderProgress = State(initialValue: startsFinderOpen ? 1 : 0)
-        _cameraReveal = State(initialValue: startsFinderOpen ? 1 : 0)
+        _finderOpen = State(initialValue: false)
+        _finderProgress = State(initialValue: 0)
+        _cameraReveal = State(initialValue: 0)
     }
 
     /// メモリ上の下書き写真。BeReal 風はペア(同じ pairId)で2枚持つ。
@@ -107,127 +103,84 @@ struct PinFormView: View {
         var isDithered: Bool = false
     }
 
-    struct DraftAudioClip: Identifiable {
-        let id = UUID()
-        let fileName: String
-        let duration: Double
-    }
-
-    private enum DraftArtifact: Identifiable {
-        case photo(id: UUID, image: UIImage, isInstantFramed: Bool, isDithered: Bool)
-        case dual(id: UUID, back: UIImage, front: UIImage, backIsDithered: Bool, frontIsDithered: Bool)
-        case audio(id: String, duration: Double, isRecording: Bool)
-
-        var id: String {
-            switch self {
-            case .photo(let id, _, _, _): "photo-\(id)"
-            case .dual(let id, _, _, _, _): "dual-\(id)"
-            case .audio(let id, _, _): "audio-\(id)"
-            }
-        }
-
-        var title: String {
-            switch self {
-            case .photo: "写真"
-            case .dual: "2枚"
-            case .audio(_, _, let isRecording): isRecording ? "録音中" : "環境音"
-            }
-        }
-    }
-
     private var isEditing: Bool {
         if case .edit = mode { return true }
         return false
     }
 
+    private var isCaptureStage: Bool {
+        !isEditing && draftPhotos.isEmpty
+    }
+
     private var hasRecordableContent: Bool {
         !draftPhotos.isEmpty ||
-        !draftAudioClips.isEmpty ||
+        !trimmedTitle.isEmpty ||
         !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var isProcessingCapture: Bool {
         processingCaptureCount > 0
     }
 
-    private var draftArtifacts: [DraftArtifact] {
-        var result: [DraftArtifact] = photoGroups.compactMap { group in
-            if group.count == 2,
-               let back = group.first(where: { $0.captureStyle == .dualBack }),
-               let front = group.first(where: { $0.captureStyle == .dualFront }) {
-                return .dual(id: back.pairId ?? back.id,
-                             back: back.image,
-                             front: front.image,
-                             backIsDithered: back.isDithered,
-                             frontIsDithered: front.isDithered)
-            }
-            if let photo = group.first {
-                return .photo(id: photo.id,
-                              image: photo.image,
-                              isInstantFramed: photo.isInstantFramed,
-                              isDithered: photo.isDithered)
-            }
-            return nil
+    private var coverDraftPhoto: DraftPhoto? {
+        if let coverPhotoId,
+           let photo = draftPhotos.first(where: { $0.id == coverPhotoId }) {
+            return photo
         }
-
-        for clip in draftAudioClips {
-            result.append(.audio(id: clip.fileName, duration: clip.duration, isRecording: false))
-        }
-        return result
-    }
-
-    private var latestPhotoImage: UIImage? {
-        draftPhotos.last?.image
+        return draftPhotos.last
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let panelHeight = islandHeight(in: proxy.size, safeTop: proxy.safeAreaInsets.top, progress: finderProgress)
+            let captureSafeTop = captureTopInset(from: proxy)
+            let captureSafeBottom: CGFloat = 0
+            let panelHeight = islandHeight(in: proxy.size, safeTop: captureSafeTop, progress: finderProgress)
+            let shellProgress = eased(presentationProgress)
 
             ZStack(alignment: .top) {
                 Color(.systemBackground)
+                    .opacity(shellProgress)
                     .ignoresSafeArea()
-                    .onTapGesture { commentFocused = false }
-
-                artifactStack(size: proxy.size, panelHeight: panelHeight)
-                recordingRecord(size: proxy.size, panelHeight: panelHeight)
-
-                cameraPanel(size: proxy.size, safeTop: proxy.safeAreaInsets.top, progress: finderProgress)
-                floatingSaveButton(
-                    size: proxy.size,
-                    panelHeight: panelHeight,
-                    safeTop: proxy.safeAreaInsets.top,
-                    progress: finderProgress
-                )
-                if !finderOpen {
-                    VStack { Spacer(); commentSlot }
-                }
-                VStack(spacing: 10) {
-                    Spacer()
-                    if !finderOpen {
-                        if isProcessingCapture {
-                            captureProcessingPill
-                        }
-                        nearbyGroupingTray
+                    .onTapGesture {
+                        titleFocused = false
                     }
-                    bottomBar
-                }
+
+                cameraPanel(size: proxy.size, safeTop: captureSafeTop, progress: finderProgress)
+                    .opacity(shellProgress)
+                finderAttachedSurface(size: proxy.size,
+                                      safeTop: captureSafeTop,
+                                      safeBottom: captureSafeBottom,
+                                      panelHeight: panelHeight,
+                                      presentationProgress: presentationProgress,
+                                      controlMorphProgress: controlMorphProgress)
 
                 if captureFlash { Color.white.ignoresSafeArea() }
             }
             .contentShape(Rectangle())
             .simultaneousGesture(finderDragGesture)
         }
+        .ignoresSafeArea(.container, edges: .all)
+        .allowsHitTesting(!isFinishing)
         .onPreferenceChange(ViewfinderAspectPreferenceKey.self) { aspectRatio in
             guard aspectRatio.isFinite, aspectRatio > 0.2 else { return }
             viewfinderAspectRatio = aspectRatio
         }
+        .onAppear {
+            startPresentationAnimation()
+        }
         .task {
+            if startsFinderOpen {
+                openFinder()
+            }
             await onAppear()
             Task { await refreshMapPlaceCandidates() }
             cameraAuthorized = await requestCameraPermission()
             if cameraAuthorized { prepareFinderPreview() }   // 事前起動でカメラ映像のラグを減らす
-            if startsFinderOpen || finderOpen {
+            if startsFinderOpen {
                 openFinder()
             }
         }
@@ -243,265 +196,365 @@ struct PinFormView: View {
         )
         .statusBarHidden(finderProgress > 0.05)
         .withGlobalKeyboardToolbar()
-        .sheet(isPresented: $showArtifactList) {
-            artifactList
+    }
+
+    private func captureTopInset(from proxy: GeometryProxy) -> CGFloat {
+        let windowTop = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }?
+            .safeAreaInsets.top ?? 0
+
+        return max(proxy.safeAreaInsets.top, windowTop)
+    }
+
+    private func startPresentationAnimation() {
+        guard presentationProgress == 0 else { return }
+        withAnimation(.spring(response: 0.52, dampingFraction: 0.88)) {
+            presentationProgress = 1
+        }
+        withAnimation(.easeInOut(duration: 0.72).delay(0.06)) {
+            controlMorphProgress = 1
         }
     }
 
-    // MARK: - 制作物スタック
+    private func finderAttachedSurface(
+        size: CGSize,
+        safeTop: CGFloat,
+        safeBottom: CGFloat,
+        panelHeight: CGFloat,
+        presentationProgress: CGFloat,
+        controlMorphProgress: CGFloat
+    ) -> some View {
+        let top = sheetTopY(size: size,
+                            safeTop: safeTop,
+                            panelHeight: panelHeight,
+                            presentationProgress: presentationProgress)
+        let contentProgress = eased(presentationProgress)
 
-    private func artifactStack(size: CGSize, panelHeight: CGFloat) -> some View {
-        let artifacts = draftArtifacts
-        let y = artifactCenterY(size: size, panelHeight: panelHeight)
+        return VStack(spacing: 0) {
+            Color.clear
+                .frame(height: top)
 
-        return ZStack {
-            if !artifacts.isEmpty {
-                RoundedRectangle(cornerRadius: 999, style: .continuous)
-                    .fill(.black.opacity(0.08))
-                    .frame(width: min(size.width * 0.48, 188), height: 22)
-                    .blur(radius: 10)
-                    .offset(y: 92)
+            ZStack(alignment: .top) {
+                sheetBackground(progress: contentProgress)
+
+                if isCaptureStage || isFinishing {
+                    captureSheetContent(safeBottom: safeBottom,
+                                        sheetProgress: contentProgress,
+                                        morphProgress: controlMorphProgress)
+                        .transition(.opacity)
+                } else {
+                    detailSheetContent(safeBottom: safeBottom)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .frame(width: size.width, height: size.height + safeBottom, alignment: .top)
+        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: finderProgress)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: presentationProgress)
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: isCaptureStage)
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    private func sheetBackground(progress: CGFloat) -> some View {
+        let progress = min(max(progress, 0), 1)
+        let radius = lerp(TochikanDesign.Radius.navigationSheet, 0, progress)
+        let borderOpacity = lerp(0.08, 0, progress)
+        let shadowOpacity = lerp(0.16, 0, progress)
+        let shadowRadius = lerp(18, 0, progress)
+        let shadowY = lerp(-4, 0, progress)
+        let bottomOverlap = lerp(44, 0, progress)
+
+        return UnevenRoundedRectangle(topLeadingRadius: radius,
+                                      bottomLeadingRadius: 0,
+                                      bottomTrailingRadius: 0,
+                                      topTrailingRadius: radius,
+                                      style: .continuous)
+            .fill(Color(.systemBackground))
+            .overlay {
+                UnevenRoundedRectangle(topLeadingRadius: radius,
+                                       bottomLeadingRadius: 0,
+                                       bottomTrailingRadius: 0,
+                                       topTrailingRadius: radius,
+                                       style: .continuous)
+                    .stroke(.primary.opacity(borderOpacity), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowY)
+            .background(alignment: .bottom) {
+                Color(.systemBackground)
+                    .frame(height: bottomOverlap)
+                    .offset(y: bottomOverlap)
+            }
+    }
+
+    private func sheetTopY(
+        size: CGSize,
+        safeTop: CGFloat,
+        panelHeight: CGFloat,
+        presentationProgress: CGFloat
+    ) -> CGFloat {
+        let finderBottom = panelTopPadding(safeTop: safeTop, progress: finderProgress) + panelHeight
+        let attachedTop = min(max(finderBottom - 1, max(44, safeTop * 0.45)), size.height - 160)
+        let navigationSheetTop = max(attachedTop, size.height - 80)
+        return lerp(navigationSheetTop, attachedTop, eased(presentationProgress))
+    }
+
+    private func captureSheetContent(safeBottom: CGFloat, sheetProgress: CGFloat, morphProgress: CGFloat) -> some View {
+        let sheetProgress = min(max(sheetProgress, 0), 1)
+        let morphProgress = min(max(morphProgress, 0), 1)
+        let navigationPose = sheetProgress < 0.08 && morphProgress < 0.35
+        let controlHeight = lerp(58, 86, morphProgress)
+        let bottomPadding = lerp(max(2, safeBottom * 0.1),
+                                 max(22, safeBottom + 14),
+                                 sheetProgress)
+
+        return VStack(spacing: 0) {
+            if !navigationPose {
+                Spacer(minLength: 18)
             }
 
-            ForEach(Array(artifacts.enumerated()), id: \.element.id) { index, artifact in
-                artifactCard(artifact)
-                    .frame(width: artifactSize(for: artifact, in: size).width,
-                           height: artifactSize(for: artifact, in: size).height)
-                    .scaleEffect(stackScale(for: index, total: artifacts.count))
-                    .overlay(alignment: .topTrailing) {
-                        artifactRemoveButton(artifact)
-                            .offset(x: 9, y: -9)
+            if isProcessingCapture {
+                ProgressView()
+                    .controlSize(.regular)
+                    .opacity(sheetProgress)
+                    .padding(.bottom, 18)
+            }
+
+            HStack(alignment: .center, spacing: 0) {
+                captureControlSlot(height: controlHeight) {
+                    Button { cancel() } label: {
+                        CaptureMorphingSymbolIcon(from: "map",
+                                                  to: "xmark",
+                                                  progress: morphProgress)
                     }
-                    .rotationEffect(.degrees(rotation(for: index, total: artifacts.count)))
-                    .offset(stackOffset(for: index, total: artifacts.count))
-                    .zIndex(Double(index))
-                    .transition(
-                        .asymmetric(
-                            insertion: .move(edge: .top).combined(with: .scale(scale: 0.92)).combined(with: .opacity),
-                            removal: .scale(scale: 0.74).combined(with: .opacity)
-                        )
-                    )
-            }
-        }
-        .frame(width: size.width, height: 270)
-        .position(x: size.width / 2, y: y)
-        .contentShape(Rectangle())
-        .onLongPressGesture {
-            if !artifacts.isEmpty { showArtifactList = true }
-        }
-        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: artifacts.count)
-    }
-
-    @ViewBuilder
-    private func recordingRecord(size: CGSize, panelHeight: CGFloat) -> some View {
-        if recorder.isRecording {
-            let recordSize = min(max(size.width * 0.56, 192), 230)
-            VinylRecordView(isPlaying: true, labelImage: latestPhotoImage, size: recordSize)
-                .matchedGeometryEffect(id: "ambient-record", in: recordNamespace)
-                .shadow(color: .black.opacity(0.2), radius: 18, y: 10)
-                .transition(
-                    .asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .scale(scale: 0.34).combined(with: .opacity)
-                    )
-                )
-                .position(
-                    x: size.width - recordSize / 2 - 16,
-                    y: artifactCenterY(size: size, panelHeight: panelHeight)
-                )
-                .animation(.spring(response: 0.5, dampingFraction: 0.82), value: recorder.isRecording)
-        }
-    }
-
-    private func artifactCenterY(size: CGSize, panelHeight: CGFloat) -> CGFloat {
-        let top = finderOpen ? panelHeight + 40 : 112
-        let bottom = size.height - 245
-        return min(max((top + bottom) / 2, top + 96), bottom)
-    }
-
-    private func artifactSize(for artifact: DraftArtifact, in size: CGSize) -> CGSize {
-        let width = min(size.width * 0.58, 230)
-        switch artifact {
-        case .audio:
-            let side = min(width, 128)
-            return CGSize(width: side, height: side)
-        case .dual:
-            return CGSize(width: width, height: width / VisitPhotoLayout.photoAspectRatio)
-        case .photo:
-            return CGSize(width: width, height: width / VisitPhotoLayout.photoAspectRatio)
-        }
-    }
-
-    private func stackDepth(for index: Int, total: Int) -> Int {
-        max(0, total - 1 - index)
-    }
-
-    private func stackOffset(for index: Int, total: Int) -> CGSize {
-        let depth = stackDepth(for: index, total: total)
-        let offsets = [
-            CGSize(width: 0, height: 0),
-            CGSize(width: -22, height: 18),
-            CGSize(width: 24, height: 22),
-            CGSize(width: -10, height: 36),
-            CGSize(width: 32, height: 8),
-            CGSize(width: -30, height: 4)
-        ]
-        return offsets[min(depth, offsets.count - 1)]
-    }
-
-    private func stackScale(for index: Int, total: Int) -> CGFloat {
-        let depth = stackDepth(for: index, total: total)
-        let scales: [CGFloat] = [1, 0.97, 0.95, 0.93, 0.91, 0.9]
-        return scales[min(depth, scales.count - 1)]
-    }
-
-    private func rotation(for index: Int, total: Int) -> Double {
-        let depth = stackDepth(for: index, total: total)
-        let rotations: [Double] = [-1.4, -6, 5.5, -2.5, 8, -7]
-        return rotations[min(depth, rotations.count - 1)]
-    }
-
-    @ViewBuilder
-    private func artifactCard(_ artifact: DraftArtifact) -> some View {
-        switch artifact {
-        case .photo(_, let image, _, let isDithered):
-            Image(uiImage: image)
-                .interpolation(isDithered ? .none : .high)
-                .resizable()
-                .scaledToFill()
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(alignment: .topTrailing) {
-                    Image(systemName: "photo.fill")
-                        .font(.az(12, .bold))
-                        .foregroundStyle(.white)
-                        .padding(8)
-                        .background(.black.opacity(0.35), in: Circle())
-                        .padding(8)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("閉じる")
+                    .contentShape(Rectangle())
                 }
-                .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
 
-        case .dual(_, let back, let front, let backIsDithered, let frontIsDithered):
-            DualPhotoView(back: back,
-                          front: front,
-                          backIsDithered: backIsDithered,
-                          frontIsDithered: frontIsDithered)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(alignment: .topTrailing) {
-                    Text("2枚")
-                        .font(.az(11, .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(.black.opacity(0.42), in: Capsule())
-                        .padding(8)
+                captureControlSlot(height: controlHeight) {
+                    PhotosPicker(selection: $pickerItems, maxSelectionCount: 10, matching: .images) {
+                        CaptureMorphingSymbolIcon(from: "list.bullet.rectangle",
+                                                  to: "photo.on.rectangle",
+                                                  progress: morphProgress)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("写真を選ぶ")
+                    .contentShape(Rectangle())
                 }
-                .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
 
-        case .audio(let id, let duration, let isRecording):
-            ZStack {
-                VinylRecordView(isPlaying: isRecording, labelImage: latestPhotoImage, size: 112)
-                    .matchedGeometryEffect(id: "ambient-record-\(id)", in: recordNamespace)
+                captureControlSlot(height: controlHeight) {
+                    Button { onShutter() } label: {
+                        CaptureSheetShutter(isProcessing: isProcessingCapture, morphProgress: morphProgress)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isProcessingCapture)
+                    .accessibilityLabel("撮影")
+                    .contentShape(Rectangle())
+                }
+
+                captureControlSlot(height: controlHeight) {
+                    Button { camera.flip() } label: {
+                        CaptureMorphingSymbolIcon(from: "clock.arrow.circlepath",
+                                                  to: "arrow.triangle.2.circlepath",
+                                                  progress: morphProgress)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("カメラを反転")
+                    .contentShape(Rectangle())
+                }
+
+                captureControlSlot(height: controlHeight) {
+                    Color.clear
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .bottom) {
-                Text("\(Int(duration))秒")
-                    .font(.az(11, .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
+            .frame(maxWidth: 400)
+            .padding(.horizontal, 26)
+            .padding(.top, navigationPose ? 6 : 0)
+            .padding(.bottom, navigationPose ? 0 : bottomPadding)
+        }
+    }
+
+    private func captureControlSlot<Content: View>(
+        height: CGFloat,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+    }
+
+    private func detailSheetContent(safeBottom: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Button { cancel() } label: {
+                    CaptureSheetIcon(systemImage: "xmark", compact: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("閉じる")
+
+                if let coverDraftPhoto {
+                    Image(uiImage: coverDraftPhoto.image)
+                        .interpolation(coverDraftPhoto.isDithered ? .none : .high)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                Text(selectedPlaceLine)
+                    .font(.az(13, .bold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                Button { save() } label: {
+                    Image(systemName: "checkmark")
+                        .font(.az(17, .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasRecordableContent || isSaving)
+                .opacity(hasRecordableContent ? 1 : 0.38)
+                .accessibilityLabel("保存")
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("タイトル", text: $title)
+                    .focused($titleFocused)
+                    .submitLabel(.done)
+                    .onSubmit { titleFocused = false }
+                    .font(.az(22, .bold))
+                    .textInputAutocapitalization(.never)
                     .padding(.vertical, 4)
-                    .background(.black.opacity(0.5), in: Capsule())
-                    .padding(.bottom, 4)
+
+                Rectangle()
+                    .fill(Color.black.opacity(0.1))
+                    .frame(height: 1)
             }
-            .shadow(color: .black.opacity(0.14), radius: 12, y: 8)
+
+            placePickerStrip
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 18)
+        .padding(.bottom, max(22, safeBottom + 14))
+    }
+
+    private var selectedPlaceLine: String {
+        switch groupTarget {
+        case .none:
+            return "単独で記録"
+        case .place(let id):
+            return allPlaces.first(where: { $0.id == id })?.name.nonEmpty ?? "この場所に記録"
+        case .pin(let id):
+            return allPins.first(where: { $0.id == id })?.displayName ?? "近くのvisitにまとめる"
+        case .mapPlace(let id):
+            return mapPlaceCandidates.first(where: { $0.id == id })?.name ?? "周辺の場所に記録"
         }
     }
 
-    private func artifactRemoveButton(_ artifact: DraftArtifact) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                removeArtifact(artifact)
+    private var placePickerStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label("場所", systemImage: "mappin.and.ellipse")
+                    .font(.az(13, .bold))
+                Spacer()
+                if isLoadingMapPlaceCandidates {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
             }
-        } label: {
-            Image(systemName: "xmark")
-                .font(.az(11, .bold))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(.black.opacity(0.58), in: Circle())
-                .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("削除")
-    }
 
-    private var artifactList: some View {
-        NavigationStack {
-            List {
-                ForEach(draftArtifacts) { artifact in
-                    HStack(spacing: 12) {
-                        artifactListIcon(artifact)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(artifact.title)
-                                .font(.az(17, .semibold))
-                            if case .audio(_, let duration, let isRecording) = artifact {
-                                Text(isRecording ? "録音中" : "\(Int(duration))秒")
-                                    .font(.az(12))
-                                    .foregroundStyle(.secondary)
-                            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    placeChoiceCard(
+                        title: "単独",
+                        subtitle: "場所に紐付けない",
+                        systemImage: "mappin.slash",
+                        selected: groupTarget == .none
+                    ) {
+                        groupTarget = .none
+                    }
+
+                    if let selectedGroupPlace,
+                       groupingCandidates?.places.contains(where: { $0.id == selectedGroupPlace.id }) != true {
+                        placeChoiceCard(
+                            title: selectedGroupPlace.name.nonEmpty ?? "この場所",
+                            subtitle: "チェックイン先",
+                            systemImage: "checkmark.circle.fill",
+                            selected: true
+                        ) {
+                            groupTarget = .place(selectedGroupPlace.id)
                         }
                     }
-                    .padding(.vertical, 4)
+
+                    ForEach((groupingCandidates?.places ?? []).prefix(4)) { place in
+                        placeChoiceCard(
+                            title: place.name.nonEmpty ?? "場所",
+                            subtitle: "近くの保存済み",
+                            systemImage: "building.2",
+                            selected: groupTarget == .place(place.id)
+                        ) {
+                            groupTarget = .place(place.id)
+                        }
+                    }
+
+                    ForEach(visibleMapPlaceCandidates.prefix(6)) { candidate in
+                        placeChoiceCard(
+                            title: candidate.name,
+                            subtitle: "\(Int(candidate.distanceMeters.rounded()))m ・ 周辺POI",
+                            systemImage: "map",
+                            selected: groupTarget == .mapPlace(candidate.id)
+                        ) {
+                            groupTarget = .mapPlace(candidate.id)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private func placeChoiceCard(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.az(15, .bold))
+                    .foregroundStyle(selected ? .white : .black)
+                    .frame(width: 30, height: 30)
+                    .background(selected ? Color.white.opacity(0.14) : Color.black.opacity(0.05), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.az(13, .bold))
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.az(11))
+                        .foregroundStyle(selected ? .white.opacity(0.72) : .secondary)
+                        .lineLimit(1)
                 }
             }
-            .navigationTitle("制作物")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("閉じる") { showArtifactList = false }
-                }
+            .foregroundStyle(selected ? .white : .black)
+            .padding(.horizontal, 12)
+            .frame(width: 176, height: 58, alignment: .leading)
+            .background(selected ? Color.black : Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(selected ? Color.black : Color.black.opacity(0.12), lineWidth: 1)
             }
         }
-        .presentationDetents([.medium])
-    }
-
-    @ViewBuilder
-    private func artifactListIcon(_ artifact: DraftArtifact) -> some View {
-        switch artifact {
-        case .photo(_, let image, _, let isDithered):
-            Image(uiImage: image)
-                .interpolation(isDithered ? .none : .high)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        case .dual(_, let back, _, let backIsDithered, _):
-            Image(uiImage: back)
-                .interpolation(backIsDithered ? .none : .high)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        case .audio:
-            VinylRecordView(isPlaying: recorder.isRecording, labelImage: latestPhotoImage, size: 48)
-        }
-    }
-
-    private var commentInput: some View {
-        TextField("ひとこと(任意)", text: $comment, axis: .vertical)
-            .focused($commentFocused)
-            .submitLabel(.done)
-            .onSubmit { commentFocused = false }
-            .lineLimit(1...3)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 44)
-            .padding(.bottom, 118)
-    }
-
-    @ViewBuilder
-    private var commentSlot: some View {
-        if !finderOpen {
-            commentInput
-        }
+        .buttonStyle(.plain)
     }
 
     private var groupingCandidates: PlaceGrouping.Candidates? {
@@ -519,123 +572,12 @@ struct PinFormView: View {
         return allPlaces.first { $0.id == id }
     }
 
-    @ViewBuilder
-    private var nearbyGroupingTray: some View {
-        let cands = groupingCandidates
-        let mapCandidates = visibleMapPlaceCandidates
-        let selectedPlace = selectedGroupPlace
-        let hasNearbyCandidates = selectedPlace != nil || cands?.isEmpty == false || !mapCandidates.isEmpty
-        let shouldShowTray = hasNearbyCandidates || isLoadingMapPlaceCandidates || didLoadMapPlaceCandidates
-        if shouldShowTray {
-            VStack(alignment: .leading, spacing: 7) {
-                Label("近くにまとめる", systemImage: "mappin.and.ellipse")
-                    .font(.az(10, .bold))
-                    .foregroundStyle(.secondary)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        groupingChip(title: "単独", selected: groupTarget == .none) {
-                            groupTarget = .none
-                        }
-                        if let selectedPlace,
-                           cands?.places.contains(where: { $0.id == selectedPlace.id }) != true {
-                            groupingChip(
-                                title: selectedPlace.name.isEmpty ? "この場所" : selectedPlace.name,
-                                selected: true
-                            ) {
-                                groupTarget = .place(selectedPlace.id)
-                            }
-                        }
-                        ForEach((cands?.places ?? []).prefix(4)) { place in
-                            groupingChip(
-                                title: place.name.isEmpty ? "場所" : place.name,
-                                selected: groupTarget == .place(place.id)
-                            ) {
-                                groupTarget = .place(place.id)
-                            }
-                        }
-                        ForEach((cands?.looseNearbyPins ?? []).prefix(4)) { pin in
-                            groupingChip(
-                                title: pin.displayName,
-                                selected: groupTarget == .pin(pin.id)
-                            ) {
-                                groupTarget = .pin(pin.id)
-                            }
-                        }
-                        ForEach(mapCandidates) { candidate in
-                            groupingChip(
-                                title: candidate.chipTitle,
-                                selected: groupTarget == .mapPlace(candidate.id)
-                            ) {
-                                groupTarget = .mapPlace(candidate.id)
-                            }
-                        }
-                        if isLoadingMapPlaceCandidates {
-                            groupingStatusChip("周辺POI検索中")
-                        } else if !hasNearbyCandidates {
-                            groupingStatusChip("周辺POIなし")
-                        }
-                    }
-                    .padding(.horizontal, 2)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 24)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-
-    private func groupingChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.az(9, .bold))
-                }
-                Text(title)
-                    .font(.az(11, selected ? .bold : .regular))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-            }
-            .foregroundStyle(selected ? Color.white : Color.primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func groupingStatusChip(_ title: String) -> some View {
-        Text(title)
-            .font(.az(11))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.quaternary, in: Capsule())
-    }
-
-    private var captureProcessingPill: some View {
-        HStack(spacing: 7) {
-            ProgressView()
-                .controlSize(.mini)
-            Text("現像中")
-                .font(.az(11, .bold))
-        }
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(.regularMaterial, in: Capsule())
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-
     // MARK: - 島カメラUI
 
     private var finderDragGesture: some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
+                guard !isFinishing else { return }
                 if !isFinderDragging {
                     isFinderDragging = true
                     dragBaseProgress = finderProgress
@@ -648,6 +590,7 @@ struct PinFormView: View {
                 cameraReveal = min(max((finderProgress - 0.6) / 0.3, 0), 1)
             }
             .onEnded { value in
+                guard !isFinishing else { return }
                 isFinderDragging = false
                 let predicted = value.predictedEndTranslation.height
                 let shouldOpen: Bool
@@ -791,134 +734,6 @@ struct PinFormView: View {
         )
     }
 
-    @ViewBuilder
-    private func floatingSaveButton(size: CGSize, panelHeight: CGFloat, safeTop: CGFloat, progress: CGFloat) -> some View {
-        HStack {
-            Spacer()
-            if hasRecordableContent && progress > 0.72 {
-                saveButton
-            }
-        }
-        .padding(.trailing, 24)
-        .padding(.top, panelTopPadding(safeTop: safeTop, progress: progress) + panelHeight + 12)
-        .opacity(progress)
-        .allowsHitTesting(hasRecordableContent && progress > 0.72)
-    }
-
-    private var bottomBar: some View {
-        Group {
-            if finderOpen {
-                HStack(spacing: 10) {
-                    backButton
-                    captureModePicker
-                        .padding(.leading, 8)
-                    Spacer(minLength: 8)
-                    iconButton(systemName: "arrow.triangle.2.circlepath") { camera.flip() }
-                    shutterButton
-                }
-            } else {
-                HStack(spacing: 12) {
-                    backButton
-                    PhotosPicker(selection: $pickerItems, maxSelectionCount: 10, matching: .images) {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(.az(20)).foregroundStyle(.primary)
-                            .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
-                    }
-                    Button { toggleRecording() } label: {
-                        Image(systemName: recorder.isRecording ? "stop.circle.fill" : "mic")
-                            .font(.az(20)).foregroundStyle(recorder.isRecording ? .red : .primary)
-                            .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
-                    }
-                    .disabled(!hasAudioPermission)
-                    Spacer()
-                    if hasRecordableContent {
-                        saveButton
-                    }
-                    shutterButton
-                }
-            }
-        }
-        .padding(.horizontal, finderOpen ? 18 : 24)
-        .padding(.bottom, 24)
-        .animation(.spring(response: 0.35, dampingFraction: 0.88), value: finderOpen)
-    }
-
-    private var backButton: some View {
-        Button { cancel() } label: {
-            Image(systemName: "chevron.left")
-                .font(.az(20, .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .background(.regularMaterial, in: Circle())
-        }
-        .accessibilityLabel("戻る")
-    }
-
-    private var saveButton: some View {
-        Button { save() } label: {
-            Image(systemName: "checkmark")
-                .font(.az(17, .bold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(.tint, in: Circle())
-        }
-        .disabled(isSaving)
-        .accessibilityLabel("保存")
-    }
-
-    private var captureModePicker: some View {
-        HStack(spacing: 4) {
-            ForEach(CaptureMode.allCases) { m in
-                Button { captureMode = m } label: {
-                    Text(m.rawValue)
-                        .font(.az(11, captureMode == m ? .bold : .regular))
-                        .foregroundStyle(captureMode == m ? Color.primary : .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(captureMode == m ? AnyShapeStyle(.background) : AnyShapeStyle(.clear), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(m == .video)
-                .opacity(m == .video ? 0.45 : 1)
-            }
-        }
-        .padding(4)
-        .background(.regularMaterial, in: Capsule())
-    }
-
-    private var filmSwipeSelector: some View {
-        FilmCartridgeStrip(filmMode: filmMode, filmPreset: filmPreset) { selectFilmPreset($0) }
-    }
-
-    private var filmModeControl: some View {
-        FilmModeBar(filmMode: filmMode) { selectFilmMode($0) }
-    }
-
-    private var filmGrainControl: some View {
-        FilmGrainBar(isDithered: filmPreset.isDithered, amount: filmGrainAmount) { setFilmGrainAmount($0) }
-    }
-
-    private var shutterButton: some View {
-        Button { onShutter() } label: {
-            ZStack {
-                Circle().stroke(.primary, lineWidth: 4).frame(width: 72, height: 72)
-                Circle().fill(.primary).frame(width: 58, height: 58)
-            }
-        }
-    }
-
-    private func iconButton(systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.az(20))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .background(.regularMaterial, in: Circle())
-        }
-    }
-
     private func selectFilmPreset(_ preset: FilmPreset) {
         let changed = preset != filmPreset
         withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
@@ -970,14 +785,10 @@ struct PinFormView: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         withAnimation(.easeOut(duration: 0.08)) { captureFlash = true }
         clearFlashAfterDelay()
-        switch captureMode {
-        case .normal: captureNormal()
-        case .video: break
-        }
+        captureNormal()
     }
 
     private func openFinder() { setFinder(open: true) }
-    private func closeFinder() { setFinder(open: false) }
 
     private func prepareFinderPreview() {
         guard cameraAuthorized else { return }
@@ -1014,29 +825,7 @@ struct PinFormView: View {
         camera.capture { image in
             withAnimation(.easeIn(duration: 0.15)) { captureFlash = false }
             guard let image else { return }
-            closeFinder()
             appendRenderedPhoto(image, preset: preset, grainAmount: grainAmount, viewfinderAspectRatio: aspectRatio)
-        }
-    }
-
-    private func captureBeReal() {
-        let preset = filmPreset
-        let grainAmount = filmGrainAmount
-        let aspectRatio = viewfinderCaptureAspectRatio
-        camera.capture { back in
-            guard let back else { withAnimation { captureFlash = false }; return }
-            camera.flip()
-            Task {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                camera.capture { front in
-                    withAnimation(.easeIn(duration: 0.15)) { captureFlash = false }
-                    closeFinder()
-                    if let front {
-                        appendRenderedDualPair(back: back, front: front, preset: preset, grainAmount: grainAmount, viewfinderAspectRatio: aspectRatio)
-                    }
-                    camera.flip()
-                }
-            }
         }
     }
 
@@ -1054,24 +843,11 @@ struct PinFormView: View {
             let rendered = preset.render(visibleImage, grainAmount: grainAmount)
             Task { @MainActor in
                 let draft = DraftPhoto(image: rendered, isDithered: preset.isDithered)
-                draftPhotos.append(draft)
-                if coverPhotoId == nil { coverPhotoId = draft.id }
-                checkFace(draft.image)
-                processingCaptureCount = max(0, processingCaptureCount - 1)
-            }
-        }
-    }
-
-    private func appendRenderedDualPair(back: UIImage, front: UIImage, preset: FilmPreset, grainAmount: Double, viewfinderAspectRatio: CGFloat) {
-        processingCaptureCount += 1
-        DispatchQueue.global(qos: .userInitiated).async {
-            let visibleBack = ImageProcessing.croppedToAspectFill(back, aspectRatio: viewfinderAspectRatio)
-            let visibleFront = ImageProcessing.croppedToAspectFill(front, aspectRatio: viewfinderAspectRatio)
-            let renderedBack = preset.render(visibleBack, grainAmount: grainAmount)
-            let renderedFront = preset.render(visibleFront, grainAmount: grainAmount)
-            Task { @MainActor in
-                appendDualPair(back: renderedBack, front: renderedFront, isDithered: preset.isDithered)
-                processingCaptureCount = max(0, processingCaptureCount - 1)
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    draftPhotos.append(draft)
+                    if coverPhotoId == nil { coverPhotoId = draft.id }
+                    processingCaptureCount = max(0, processingCaptureCount - 1)
+                }
             }
         }
     }
@@ -1084,95 +860,6 @@ struct PinFormView: View {
         }
     }
 
-    private var thumbStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(Array(photoGroups.enumerated()), id: \.offset) { _, group in
-                    Group {
-                        if group.count == 2,
-                           let back = group.first(where: { $0.captureStyle == .dualBack }),
-                           let front = group.first(where: { $0.captureStyle == .dualFront }) {
-                            DualPhotoView(back: back.image,
-                                          front: front.image,
-                                          backIsDithered: back.isDithered,
-                                          frontIsDithered: front.isDithered)
-                                .frame(width: 90, height: 110)
-                        } else if let photo = group.first {
-                            Image(uiImage: photo.image)
-                                .interpolation(photo.isDithered ? .none : .high)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 90, height: 110)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
-                    .overlay(alignment: .topLeading) {
-                        Button { removeGroup(group) } label: {
-                            Image(systemName: "xmark.circle.fill").font(.az(20))
-                                .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.5))
-                        }.padding(4)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 写真
-
-    /// 表示単位:単独写真は1枚、BeReal ペアは2枚をまとめる。
-    private var photoGroups: [[DraftPhoto]] {
-        var result: [[DraftPhoto]] = []
-        var seen: Set<UUID> = []
-        for photo in draftPhotos {
-            if let pid = photo.pairId {
-                if seen.contains(pid) { continue }
-                seen.insert(pid)
-                result.append(draftPhotos.filter { $0.pairId == pid })
-            } else {
-                result.append([photo])
-            }
-        }
-        return result
-    }
-
-    /// BeReal 風ペアを追加。背面を代表写真の既定にする。
-    private func appendDualPair(back: UIImage, front: UIImage, isDithered: Bool = false) {
-        let pairId = UUID()
-        let backDraft = DraftPhoto(image: back, captureStyle: .dualBack, pairId: pairId, isDithered: isDithered)
-        let frontDraft = DraftPhoto(image: front, captureStyle: .dualFront, pairId: pairId, isDithered: isDithered)
-        draftPhotos.append(backDraft)
-        draftPhotos.append(frontDraft)
-        if coverPhotoId == nil { coverPhotoId = backDraft.id }
-        checkFace(back)
-        checkFace(front)
-    }
-
-    /// 撮り直し:そのグループ(単独/ペア)を下書きから削除。
-    private func removeGroup(_ group: [PinFormView.DraftPhoto]) {
-        let ids = Set(group.map { $0.id })
-        draftPhotos.removeAll { ids.contains($0.id) }
-        if let cover = coverPhotoId, ids.contains(cover) {
-            coverPhotoId = draftPhotos.first?.id
-        }
-    }
-
-    private func removeArtifact(_ artifact: DraftArtifact) {
-        switch artifact {
-        case .photo(let id, _, _, _):
-            draftPhotos.removeAll { $0.id == id }
-            if coverPhotoId == id { coverPhotoId = draftPhotos.first?.id }
-        case .dual(let id, _, _, _, _):
-            let removedIds = Set(draftPhotos.filter { $0.pairId == id }.map(\.id))
-            draftPhotos.removeAll { $0.pairId == id }
-            if let cover = coverPhotoId, removedIds.contains(cover) {
-                coverPhotoId = draftPhotos.first?.id
-            }
-        case .audio(let id, _, _):
-            draftAudioClips.removeAll { $0.fileName == id }
-            MediaStore.delete(id)
-        }
-    }
-
     private func loadPickedPhotos(_ items: [PhotosPickerItem]) async {
         for item in items {
             if let data = try? await item.loadTransferable(type: Data.self),
@@ -1180,126 +867,13 @@ struct PinFormView: View {
                 let (coord, date) = ImageMetadata.read(from: data)
                 let normalizedImage = ImageProcessing.croppedToAspectFill(image, aspectRatio: VisitPhotoLayout.photoAspectRatio)
                 let draft = DraftPhoto(image: normalizedImage, originalData: data, exifCoordinate: coord, exifDate: date)
-                draftPhotos.append(draft)
-                if coverPhotoId == nil { coverPhotoId = draft.id }
-                checkFace(normalizedImage)
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    draftPhotos.append(draft)
+                    if coverPhotoId == nil { coverPhotoId = draft.id }
+                }
             }
         }
         pickerItems = []
-    }
-
-    /// 写真に顔があれば人物入力欄を出す。
-    private func checkFace(_ image: UIImage) {
-        guard !detectedFace else { return }
-        Task { if await FaceDetection.containsFace(image) { detectedFace = true } }
-    }
-
-    private func addPersonName() {
-        let name = newPersonName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !personNames.contains(name) else { return }
-        personNames.append(name)
-        newPersonName = ""
-    }
-
-    // MARK: - 音声
-
-    private func toggleRecording() {
-        withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) {
-            if recorder.isRecording {
-                recorder.stop()
-                if let clip = recorder.consumeRecording() {
-                    draftAudioClips.append(DraftAudioClip(fileName: clip.fileName, duration: clip.duration))
-                }
-            } else {
-                recorder.start()
-            }
-        }
-    }
-
-    // MARK: - 写っている人物
-
-    @ViewBuilder
-    private var personSection: some View {
-        if detectedFace {
-            Section {
-                if !personNames.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(personNames, id: \.self) { name in
-                                HStack(spacing: 4) {
-                                    Text(name)
-                                    Button { personNames.removeAll { $0 == name } } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                    }.buttonStyle(.plain).foregroundStyle(.secondary)
-                                }
-                                .font(.az(12))
-                                .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(.quaternary, in: Capsule())
-                            }
-                        }
-                    }
-                }
-                HStack {
-                    TextField("写っている人の名前", text: $newPersonName)
-                        .onSubmit { addPersonName() }
-                    Button("追加") { addPersonName() }
-                        .disabled(newPersonName.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            } header: {
-                Label("写っている人物", systemImage: "person.crop.circle")
-            } footer: {
-                Text("名前はタグに追加されます")
-            }
-        }
-    }
-
-    // MARK: - 近くの場所(まとめ)
-
-    @ViewBuilder
-    private var groupingSection: some View {
-        if case .new(let lat, let lon) = mode {
-            let coord = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-            let cands = PlaceGrouping.candidates(near: coord, places: allPlaces, pins: allPins)
-            if !cands.isEmpty {
-                Section {
-                    groupRow(title: "単独で記録", subtitle: nil, selected: groupTarget == .none) {
-                        groupTarget = .none
-                    }
-                    ForEach(cands.places) { place in
-                        groupRow(title: place.name.isEmpty ? "(名称未設定の場所)" : place.name,
-                                 subtitle: "この場所に追加",
-                                 selected: groupTarget == .place(place.id)) {
-                            groupTarget = .place(place.id)
-                        }
-                    }
-                    ForEach(cands.looseNearbyPins) { p in
-                        groupRow(title: p.displayName,
-                                 subtitle: "このピンとまとめて新しい場所に",
-                                 selected: groupTarget == .pin(p.id)) {
-                            groupTarget = .pin(p.id)
-                        }
-                    }
-                } header: {
-                    Text("近くの場所(50m)")
-                } footer: {
-                    Text("同じお店・場所ならまとめられます")
-                }
-            }
-        }
-    }
-
-    private func groupRow(title: String, subtitle: String?, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
-                    if let subtitle { Text(subtitle).font(.az(12)).foregroundStyle(.secondary) }
-                }
-                Spacer()
-                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     /// まとめ先を pin に適用。
@@ -1357,11 +931,11 @@ struct PinFormView: View {
     // MARK: - ライフサイクル
 
     private func onAppear() async {
-        hasAudioPermission = await recorder.requestPermission()
         if case .edit(let pinId) = mode {
             let descriptor = FetchDescriptor<Pin>(predicate: #Predicate { $0.id == pinId })
             if let pin = try? context.fetch(descriptor).first {
                 editingPin = pin
+                title = pin.aiTitle ?? ""
                 comment = pin.comment
                 // 既存写真の編集 UI は次ステップ。今回は新規記録の写真追加が主。
             }
@@ -1369,11 +943,6 @@ struct PinFormView: View {
     }
 
     private func cancel() {
-        recorder.discard()
-        for clip in draftAudioClips {
-            MediaStore.delete(clip.fileName)
-        }
-        draftAudioClips.removeAll()
         finishAndDismiss()
     }
 
@@ -1391,10 +960,28 @@ struct PinFormView: View {
     }
 
     private func finishAndDismiss() {
-        if let onDismiss {
-            onDismiss()
-        } else {
-            dismiss()
+        guard !isFinishing else { return }
+        isFinishing = true
+        titleFocused = false
+
+        withAnimation(.easeOut(duration: 0.12)) {
+            cameraReveal = 0
+        }
+        withAnimation(.easeInOut(duration: 0.16)) {
+            controlMorphProgress = 0
+        }
+        withAnimation(.easeOut(duration: 0.16)) {
+            presentationProgress = 0
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 170_000_000)
+            camera.stop()
+            if let onDismiss {
+                onDismiss()
+            } else {
+                dismiss()
+            }
         }
     }
 
@@ -1409,6 +996,7 @@ struct PinFormView: View {
         let location = PlaceLocation(coordinate: coord)
         let pin = Pin(location: location, authorId: LocalIdentity.current, comment: comment)
         pin.createdAt = createdDate
+        pin.aiTitle = trimmedTitle.isEmpty ? nil : trimmedTitle
 
         // 写真を保存して Photo を作成(① EXIFを保持/注入して互換に)
         var coverPhotoModelId: UUID?
@@ -1440,22 +1028,12 @@ struct PinFormView: View {
         }
         pin.coverPhotoId = coverPhotoModelId
 
-        // 音声を保存して AudioClip を作成
-        for (index, draftAudio) in draftAudioClips.enumerated() {
-            let clip = AudioClip(fileName: draftAudio.fileName, duration: draftAudio.duration, order: index)
-            clip.pin = pin
-            context.insert(clip)
-        }
-
-        // 人物名をタグに(AIラベリングはこれにマージする)
-        pin.tags = personNames
-        if !personNames.isEmpty { pin.tagsSource = .userEdited }
-
         context.insert(pin)
 
         // 近接まとめ(ユーザーが選んだ場合)
         applyGrouping(to: pin)
         try? context.save()
+        CloudKitSyncService.scheduleAfterLocalSave(context: context)
 
         // バックグラウンドで AI ラベリング + 逆ジオコーディング
         let aiImageDataList: [Data]
@@ -1467,14 +1045,16 @@ struct PinFormView: View {
         } else {
             aiImageDataList = aiImageEntries.map(\.data)
         }
-        runBackgroundEnrichment(for: pin, imageDataList: aiImageDataList, comment: aiContext(comment: comment, place: pin.place))
+        runBackgroundEnrichment(for: pin, imageDataList: aiImageDataList, comment: aiContext(title: title, comment: comment, place: pin.place))
     }
 
     private func saveEdit() {
         guard let pin = editingPin else { return }
+        pin.aiTitle = trimmedTitle.isEmpty ? nil : trimmedTitle
         pin.comment = comment
         pin.updatedAt = Date()
         try? context.save()
+        CloudKitSyncService.scheduleAfterLocalSave(context: context)
     }
 
     /// 保存後の付加処理(街歩きを止めないため非同期)。
@@ -1486,10 +1066,13 @@ struct PinFormView: View {
                 pin.category = suggestion.category
                 pin.categorySource = .ai
                 pin.tags = TagMerge.merge(pin.tags, suggestion.tags)   // 人物名を保持しつつAIタグ追加
-                pin.aiTitle = suggestion.title
+                if (pin.aiTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    pin.aiTitle = suggestion.title
+                }
                 pin.flowerMeaning = suggestion.flowerMeaning
                 pin.updatedAt = Date()
                 try? context.save()
+                CloudKitSyncService.scheduleAfterLocalSave(context: context)
             }
         }
         // 逆ジオコーディング(独立タスク・AIに依存しない)
@@ -1498,22 +1081,27 @@ struct PinFormView: View {
             pin.location = filled
             pin.updatedAt = Date()
             try? context.save()
+            CloudKitSyncService.scheduleAfterLocalSave(context: context)
         }
     }
 
-    private func aiContext(comment: String, place: Place?) -> String {
-        guard let place else { return comment }
+    private func aiContext(title: String, comment: String, place: Place?) -> String {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        var base: [String] = []
+        if !title.isEmpty { base.append("タイトル: \(title)") }
+        if !comment.isEmpty { base.append(comment) }
+
+        guard let place else { return base.joined(separator: "\n") }
 
         var facts: [String] = []
         if !place.name.isEmpty { facts.append("確定した場所: \(place.name)") }
         if let category = place.category { facts.append("場所カテゴリ: \(category.rawValue)") }
         if let poi = place.pointOfInterestCategory { facts.append("MapKitカテゴリ: \(poi)") }
         if let address = place.location.formattedAddress { facts.append("住所: \(address)") }
-        guard !facts.isEmpty else { return comment }
+        guard !facts.isEmpty else { return base.joined(separator: "\n") }
 
-        let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return facts.joined(separator: "\n") }
-        return ([trimmed] + facts).joined(separator: "\n")
+        return (base + facts).joined(separator: "\n")
     }
 }
 
@@ -1588,5 +1176,231 @@ private struct InstantPrintCard<Content: View>: View {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "''yy MM dd"
         return f.string(from: date)
+    }
+}
+
+private struct CaptureSheetIcon: View {
+    let systemImage: String
+    var compact = false
+    var initialSystemImage: String? = nil
+
+    @State private var displayedSystemImage: String
+    @State private var rotationDegrees: Double = 0
+    @State private var verticalOffset: CGFloat = 0
+    @State private var scale: CGFloat = 1
+    @State private var opacity: Double = 1
+    @State private var flipTask: Task<Void, Never>?
+
+    nonisolated init(systemImage: String, compact: Bool = false, initialSystemImage: String? = nil) {
+        self.systemImage = systemImage
+        self.compact = compact
+        self.initialSystemImage = initialSystemImage
+        _displayedSystemImage = State(initialValue: initialSystemImage ?? systemImage)
+    }
+
+    var body: some View {
+        Image(systemName: displayedSystemImage)
+            .font(.az(compact ? 17 : 20, .semibold))
+            .foregroundStyle(.black)
+            .opacity(opacity)
+            .scaleEffect(scale)
+            .offset(y: verticalOffset)
+            .rotation3DEffect(.degrees(rotationDegrees),
+                              axis: (x: 0, y: 1, z: 0),
+                              perspective: 0.55)
+            .frame(width: compact ? 44 : 58, height: compact ? 44 : 58)
+            .onAppear {
+                guard initialSystemImage != nil else { return }
+                scheduleFlip(to: systemImage)
+            }
+            .onDisappear {
+                flipTask?.cancel()
+            }
+    }
+
+    private func scheduleFlip(to systemImage: String) {
+        flipTask?.cancel()
+        flipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 110_000_000)
+            guard !Task.isCancelled else { return }
+            flip(to: systemImage)
+        }
+    }
+
+    private func flip(to systemImage: String) {
+        withAnimation(.easeOut(duration: 0.13)) {
+            rotationDegrees = 90
+            verticalOffset = -7
+            scale = 1.08
+            opacity = 0.70
+        }
+
+        flipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 130_000_000)
+            guard !Task.isCancelled else { return }
+
+            displayedSystemImage = systemImage
+            rotationDegrees = -90
+
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.68)) {
+                rotationDegrees = 0
+                verticalOffset = 0
+                scale = 1
+                opacity = 1
+            }
+        }
+    }
+}
+
+private struct CaptureMorphingSymbolIcon: View {
+    let from: String
+    let to: String
+    let progress: CGFloat
+
+    var body: some View {
+        let p = eased(progress)
+        let side = lerp(40, 58, p)
+        let fontSize = lerp(23, 27, p)
+
+        Canvas { context, size in
+            let blurProgress = p > 0.5 ? abs(1 - p) : p
+            context.addFilter(.blur(radius: blurProgress * 9))
+            context.addFilter(.alphaThreshold(min: 0.24, color: .black))
+
+            context.drawLayer { layer in
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                if let fromSymbol = layer.resolveSymbol(id: 0) {
+                    layer.draw(fromSymbol, at: center, anchor: .center)
+                }
+                if let toSymbol = layer.resolveSymbol(id: 1) {
+                    layer.draw(toSymbol, at: center, anchor: .center)
+                }
+            }
+        } symbols: {
+            Image(systemName: from)
+                .font(.az(fontSize, .semibold))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(.black)
+                .opacity(1 - p)
+                .tag(0)
+
+            Image(systemName: to)
+                .font(.az(fontSize, .semibold))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(.black)
+                .opacity(p)
+                .tag(1)
+        }
+        .frame(width: side, height: side)
+        .frame(width: 58, height: lerp(58, 86, p))
+    }
+
+    private func eased(_ progress: CGFloat) -> CGFloat {
+        let p = min(max(progress, 0), 1)
+        return p * p * (3 - 2 * p)
+    }
+
+    private func lerp(_ start: CGFloat, _ end: CGFloat, _ progress: CGFloat) -> CGFloat {
+        start + (end - start) * min(max(progress, 0), 1)
+    }
+}
+
+private struct CaptureSheetShutter: View {
+    let isProcessing: Bool
+    let morphProgress: CGFloat
+
+    var body: some View {
+        let progress = eased(morphProgress)
+        let side = lerp(58, 86, progress)
+
+        ZStack {
+            MorphingShutterGlyph(progress: progress, isProcessing: isProcessing)
+                .frame(width: side, height: side)
+
+            if isProcessing {
+                ProgressView()
+                    .tint(.white)
+                    .opacity(progress)
+            }
+        }
+        .frame(width: 86, height: lerp(58, 86, progress))
+    }
+
+    private func eased(_ progress: CGFloat) -> CGFloat {
+        let p = min(max(progress, 0), 1)
+        return p * p * (3 - 2 * p)
+    }
+
+    private func lerp(_ start: CGFloat, _ end: CGFloat, _ progress: CGFloat) -> CGFloat {
+        start + (end - start) * min(max(progress, 0), 1)
+    }
+}
+
+private struct MorphingShutterGlyph: View {
+    let progress: CGFloat
+    let isProcessing: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let p = min(max(progress, 0), 1)
+            let blurProgress = p > 0.5 ? abs(1 - p) : p
+            context.addFilter(.blur(radius: blurProgress * 14))
+            context.addFilter(.alphaThreshold(min: 0.24, color: .black))
+
+            context.drawLayer { layer in
+                drawPlus(in: &layer, size: size, opacity: 1 - p)
+                drawShutter(in: &layer, size: size, opacity: p)
+            }
+        }
+    }
+
+    private func drawPlus(in context: inout GraphicsContext, size: CGSize, opacity: CGFloat) {
+        guard opacity > 0 else { return }
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let halfLength = min(size.width, size.height) * 0.16
+        let lineWidth = min(size.width, size.height) * 0.052
+
+        var horizontal = Path()
+        horizontal.move(to: CGPoint(x: center.x - halfLength, y: center.y))
+        horizontal.addLine(to: CGPoint(x: center.x + halfLength, y: center.y))
+        context.stroke(horizontal,
+                       with: .color(.black.opacity(opacity)),
+                       style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+
+        var vertical = Path()
+        vertical.move(to: CGPoint(x: center.x, y: center.y - halfLength))
+        vertical.addLine(to: CGPoint(x: center.x, y: center.y + halfLength))
+        context.stroke(vertical,
+                       with: .color(.black.opacity(opacity)),
+                       style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+    }
+
+    private func drawShutter(in context: inout GraphicsContext, size: CGSize, opacity: CGFloat) {
+        guard opacity > 0 else { return }
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let side = min(size.width, size.height)
+        let outerSide = side * 0.90
+        let diskSide = side * 0.72
+        let outerRect = CGRect(x: center.x - outerSide / 2,
+                               y: center.y - outerSide / 2,
+                               width: outerSide,
+                               height: outerSide)
+        let diskRect = CGRect(x: center.x - diskSide / 2,
+                              y: center.y - diskSide / 2,
+                              width: diskSide,
+                              height: diskSide)
+
+        context.stroke(Path(ellipseIn: outerRect),
+                       with: .color(.black.opacity(opacity)),
+                       style: StrokeStyle(lineWidth: side * 0.036, lineCap: .round))
+        context.fill(Path(ellipseIn: diskRect),
+                     with: .color(.black.opacity(isProcessing ? min(opacity, 0.26) : opacity)))
+    }
+}
+
+private extension String {
+    var nonEmpty: String? {
+        let value = trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
     }
 }

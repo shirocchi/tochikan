@@ -11,12 +11,22 @@ struct PlaceCollectionManagerView: View {
 
     let place: Place
     
-    @State private var showingNewListAlert = false
+    @State private var presentedSheet: PlaceCollectionManagerSheet?
     @State private var newListName = ""
     @State private var newListIcon = "📌"
     @State private var newListColor = Color.blue
 
     private let commonEmojis = ["📌", "📍", "⭐", "❤️", "🍔", "☕", "🍺", "🍰", "🍜", "🍣", "🍎", "🎒", "📚", "💻", "🎬", "🎵", "⚽", "🚗", "✈️", "🏖", "🏕", "🗼", "🏰", "♨️", "🛍", "🎁", "🔥", "✨", "💡"]
+
+    private enum PlaceCollectionManagerSheet: Identifiable {
+        case createList
+
+        var id: String {
+            switch self {
+            case .createList: "createList"
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -66,7 +76,7 @@ struct PlaceCollectionManagerView: View {
                         newListName = ""
                         newListIcon = "📌"
                         newListColor = .blue
-                        showingNewListAlert = true
+                        presentedSheet = .createList
                     }) {
                         Image(systemName: "plus")
                     }
@@ -74,7 +84,7 @@ struct PlaceCollectionManagerView: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .sheet(isPresented: $showingNewListAlert) {
+        .sheet(item: $presentedSheet) { _ in
             NavigationStack {
                 Form {
                     Section(header: Text("リストの名前")) {
@@ -115,7 +125,7 @@ struct PlaceCollectionManagerView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("キャンセル") { showingNewListAlert = false }
+                        Button("キャンセル") { presentedSheet = nil }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("作成") {
@@ -131,7 +141,7 @@ struct PlaceCollectionManagerView: View {
                                 place.updatedAt = Date()
                                 context.insert(newCollection)
                                 try? context.save()
-                                showingNewListAlert = false
+                                presentedSheet = nil
                             }
                         }
                         .disabled(newListName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

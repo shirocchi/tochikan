@@ -23,7 +23,7 @@ struct TochikanListsApp: App {
                 .environment(locationManager)
                 .onOpenURL { url in
                     if TochikanListFile.canOpen(url) {
-                        router.pendingListImportURL = url
+                        router.requestListImport(from: url)
                     }
                 }
         }

@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 ///   - マーカーは「代表写真の丸アイコン+ピン型の枠」。タップで Place ページ / ピン詳細。
 ///   - 右下に「+」「現在地」「地図種類」。上部にはボタンを置かない。
 struct MapScreen: View {
+    @Environment(AppRouter.self) private var router
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
            sort: \Pin.createdAt, order: .reverse)
@@ -34,6 +35,7 @@ struct MapScreen: View {
     @State private var cameraDistance: Double = 1000 // デフォルト1km程度
     @State private var walkBaseline = 0
     @State private var activeSheet: AppSheet?
+    @State private var sheetRouter = RouterPath()
     @State private var hasCenteredOnUser = false
     @State private var showingPlaceSheet = false
     @State private var searchResults: [MapPlaceCandidate] = []
@@ -43,16 +45,26 @@ struct MapScreen: View {
     @State private var coverImages: [UUID: UIImage] = [:]   // pin.id -> cover
     @State private var placeCovers: [UUID: UIImage] = [:]   // place.id -> cover
     @State private var mapStyleIndex = 0
-    @State private var showMapSettings = false
+    @State private var utilitySheet: MapUtilitySheet?
     @AppStorage("poiMode") private var poiMode = "custom"
     @AppStorage("poiCustomCSV") private var poiCustomCSV = "MKPOICategoryPublicTransport,MKPOICategoryPark"
     @AppStorage("mapTraffic") private var mapTraffic = false
     @AppStorage("mapMuted") private var mapMuted = true
     @AppStorage("mapShowExecutionSpots") private var mapShowExecutionSpots = true
-    @State private var exportURL: URL?
-    @State private var showShare = false
     @State private var showImporter = false
     @State private var portMessage: String?
+
+    private enum MapUtilitySheet: Identifiable {
+        case settings
+        case share(URL)
+
+        var id: String {
+            switch self {
+            case .settings: "settings"
+            case .share(let url): "share-\(url.absoluteString)"
+            }
+        }
+    }
 
     private static let styles: [(String, MapStyle, String)] = [
         // Apple の店POIを隠し、地図を控えめ(muted)にして情報量を軽くする
@@ -135,12 +147,24 @@ struct MapScreen: View {
         }
         .onChange(of: activeSheet) { _, new in
             // シート(詳細/Place)で代表写真を変えた可能性 → 閉じたら読み直す
-            if new == nil { Task { await loadCovers() } }
+            if new == nil {
+                sheetRouter.reset()
+                Task { await loadCovers() }
+            }
+        }
+        .onChange(of: router.command) { _, command in
+            if case .capture = command {
+                activeSheet = nil
+            }
         }
         .sheet(item: $activeSheet) { sheet in sheetContent(for: sheet) }
-        .sheet(isPresented: $showMapSettings) { MapSettingsView() }
-        .sheet(isPresented: $showShare) {
-            if let exportURL { ActivityView(items: [exportURL]) }
+        .sheet(item: $utilitySheet) { sheet in
+            switch sheet {
+            case .settings:
+                MapSettingsView()
+            case .share(let url):
+                ActivityView(items: [url])
+            }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.tochikanList, .json]) { result in
             handleImport(result)
@@ -162,7 +186,7 @@ struct MapScreen: View {
                                     cameraDistance: cameraDistance)
                     .padding(12)
                     .contentShape(Rectangle())
-                    .onTapGesture { activeSheet = .executionList(runId: group.primaryRunId) }
+                    .onTapGesture { openSheet(.executionList(runId: group.primaryRunId)) }
             }
             .annotationTitles(.hidden)
         }
@@ -180,7 +204,7 @@ struct MapScreen: View {
                           cameraDistance: cameraDistance)
                     .padding(12)
                     .contentShape(Rectangle())
-                    .onTapGesture { activeSheet = .place(placeId: place.id) }
+                    .onTapGesture { openSheet(.place(placeId: place.id)) }
             }
             .annotationTitles(.hidden)
         }
@@ -193,7 +217,7 @@ struct MapScreen: View {
                 PinMarker(image: coverImages[pin.id], category: pin.category ?? .other, badge: 0, cameraDistance: cameraDistance)
                     .padding(12)
                     .contentShape(Rectangle())
-                    .onTapGesture { activeSheet = .pinDetail(pinId: pin.id) }
+                    .onTapGesture { openSheet(.pinDetail(pinId: pin.id)) }
             }
             .annotationTitles(.hidden)
         }
@@ -208,6 +232,7 @@ struct MapScreen: View {
                     .foregroundStyle(.red)
                     .background(Circle().fill(.white).padding(4))
                     .onTapGesture {
+                        TochikanHaptics.selection()
                         selectedSearchCandidate = candidate
                     }
             }
@@ -221,6 +246,7 @@ struct MapScreen: View {
         VStack(spacing: 14) {
             // 街歩きモード(Live Activity の開始/終了。セッションは日付で自動管理)
             Button {
+                TochikanHaptics.selection()
                 if walk.isActive {
                     walk.end()
                 } else {
@@ -228,41 +254,30 @@ struct MapScreen: View {
                     walk.start()
                 }
             } label: {
-                Image(systemName: walk.isActive ? "figure.walk.motion" : "figure.walk")
-                    .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
-                    .foregroundStyle(walk.isActive ? Color.accentColor : Color.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                mapControlIcon(systemName: walk.isActive ? "figure.walk.motion" : "figure.walk",
+                               isActive: walk.isActive)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TochikanPressButtonStyle(scale: 0.92))
             Menu {
                 Button { exportData() } label: { Label("データを書き出す", systemImage: "square.and.arrow.up") }
                 Button { showImporter = true } label: { Label("データを読み込む", systemImage: "square.and.arrow.down") }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                mapControlIcon(systemName: "ellipsis")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TochikanPressButtonStyle(scale: 0.92))
             Menu {
                 Picker("地図", selection: $mapStyleIndex) {
                     ForEach(Self.styles.indices, id: \.self) { i in
                         Label(Self.styles[i].0, systemImage: Self.styles[i].2).tag(i)
                     }
                 }
-                Button { showMapSettings = true } label: {
+                Button { utilitySheet = .settings } label: {
                     Label("地図の詳細設定…", systemImage: "slider.horizontal.3")
                 }
             } label: {
-                Image(systemName: "map")
-                    .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                mapControlIcon(systemName: "map")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TochikanPressButtonStyle(scale: 0.92))
             circleButton(systemName: "location.fill") {
                 if let loc = locationManager.currentLocation {
                     camera = .region(MKCoordinateRegion(
@@ -273,34 +288,74 @@ struct MapScreen: View {
         }
         .padding(.trailing, 20)
         .padding(.bottom, 84)
+        .onChange(of: mapStyleIndex) { _, _ in
+            TochikanHaptics.selection()
+        }
     }
 
     private func circleButton(systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+        Button {
+            TochikanHaptics.selection()
+            action()
+        } label: {
+            mapControlIcon(systemName: systemName)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TochikanPressButtonStyle(scale: 0.92))
+    }
+
+    private func mapControlIcon(systemName: String, isActive: Bool = false) -> some View {
+        Image(systemName: systemName)
+            .font(.az(TochikanDesign.FontSize.mapControlIcon, .semibold))
+            .foregroundStyle(isActive ? Color.accentColor : Color.primary)
+            .frame(width: 46, height: 46)
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay {
+                Circle()
+                    .stroke(.white.opacity(0.58), lineWidth: 1)
+            }
+            .tochikanShadow(TochikanDesign.Shadow.small)
+            .contentShape(Circle())
+    }
+
+    private func openSheet(_ sheet: AppSheet) {
+        TochikanHaptics.selection()
+        sheetRouter.reset()
+        activeSheet = sheet
     }
 
     @ViewBuilder
     private func sheetContent(for sheet: AppSheet) -> some View {
         switch sheet {
-        case .pinDetail(let pinId): NavigationStack { PinDetailView(pinId: pinId) }
-        case .place(let placeId):   NavigationStack { PlaceView(placeId: placeId) }
-        case .executionList(let runId): NavigationStack { PublishedListRunView(runId: runId) }
+        case .pinDetail(let pinId):
+            sheetNavigationStack {
+                PinDetailView(pinId: pinId)
+            }
+        case .place(let placeId):
+            sheetNavigationStack {
+                PlaceView(placeId: placeId)
+            }
+        case .executionList(let runId):
+            sheetNavigationStack {
+                PublishedListRunView(runId: runId)
+            }
         }
+    }
+
+    private func sheetNavigationStack<Content: View>(
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        NavigationStack(path: Binding(get: { sheetRouter.path }, set: { sheetRouter.path = $0 })) {
+            content()
+                .withAppNavigationDestinations()
+        }
+        .environment(sheetRouter)
     }
 
     // MARK: - データ書き出し/読み込み
 
     private func exportData() {
         do {
-            exportURL = try DataPortability.export(context: context)
-            showShare = true
+            utilitySheet = .share(try DataPortability.export(context: context))
         } catch {
             portMessage = "書き出しに失敗しました"
         }

@@ -24,6 +24,7 @@ struct FloatingNavigationControls<ID: Hashable>: View {
             HStack(spacing: 10) {
                 ForEach(items) { item in
                     Button {
+                        TochikanHaptics.selection()
                         onSelect(item.id)
                     } label: {
                         navigationButton(for: item)
@@ -48,13 +49,23 @@ struct FloatingNavigationControls<ID: Hashable>: View {
         let fontSize: CGFloat = isAction ? TochikanDesign.FontSize.actionIcon : TochikanDesign.FontSize.navIcon
         let foregroundColor = foregroundColor(isSelected: isSelected, isAction: isAction)
 
-        return NavigationSheetFlipIcon(systemName: systemName,
-                                       fontSize: fontSize,
-                                       foregroundColor: foregroundColor,
-                                       flipKey: "\(systemName)-\(isSelected)-\(isAction)")
-            .frame(maxWidth: .infinity)
-            .frame(height: 58)
-            .contentShape(Rectangle())
+        return ZStack {
+            if isSelected || isAction {
+                Circle()
+                    .fill((isAction ? Color.accentColor : Color.primary).opacity(isAction ? 0.16 : 0.08))
+                    .frame(width: isAction ? 52 : 46, height: isAction ? 52 : 46)
+                    .transition(.scale(scale: 0.72).combined(with: .opacity))
+            }
+
+            NavigationSheetFlipIcon(systemName: systemName,
+                                    fontSize: fontSize,
+                                    foregroundColor: foregroundColor,
+                                    flipKey: "\(systemName)-\(isSelected)-\(isAction)")
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 58)
+        .contentShape(Rectangle())
+        .animation(TochikanDesign.Motion.settle, value: isSelected)
     }
 
     private func iconName(for item: BottomNavigationItem<ID>, isSelected: Bool) -> String {
@@ -171,6 +182,7 @@ private struct FloatingNavigationButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.72 : 1)
+            .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }

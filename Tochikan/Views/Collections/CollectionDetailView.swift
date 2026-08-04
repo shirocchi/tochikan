@@ -5,14 +5,13 @@ import CoreLocation
 struct CollectionDetailView: View {
     @Bindable var collection: UserCollection
     @Environment(\.modelContext) private var context
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     
-    @State private var showingEditSheet = false
+    @State private var presentedSheet: CollectionDetailSheet?
     @State private var editName = ""
     @State private var editSummary = ""
     @State private var editColor = Color.blue
     @State private var editIcon = "📌"
-    @State private var publishedListDestination: PublishedListDestination?
-    @State private var runDestination: RunDestination?
 
     @Query(filter: #Predicate<PublishedList> { $0.deletedAt == nil },
            sort: \PublishedList.updatedAt, order: .reverse)
@@ -27,15 +26,17 @@ struct CollectionDetailView: View {
            sort: \Pin.createdAt, order: .reverse)
     private var pins: [Pin]
 
-    private struct PublishedListDestination: Hashable, Identifiable {
-        let id: UUID
-    }
-
-    private struct RunDestination: Hashable, Identifiable {
-        let id: UUID
-    }
-
     let commonEmojis = ["📌", "📍", "⭐", "❤️", "🍔", "☕", "🍺", "🍰", "🍜", "🍣", "🍎", "🎒", "🐶", "🐱", "📚", "💻", "🎬", "🎵", "⚽", "🚗", "✈️", "🏖", "🏕", "🗼", "🏰", "♨️", "🛍", "🎁", "🔥", "✨", "💡"]
+
+    private enum CollectionDetailSheet: Identifiable {
+        case edit
+
+        var id: String {
+            switch self {
+            case .edit: "edit"
+            }
+        }
+    }
 
     var body: some View {
         List {
@@ -50,9 +51,13 @@ struct CollectionDetailView: View {
             if !activePlaces.isEmpty {
                 Section("店") {
                     ForEach(activePlaces.sorted(by: { $0.updatedAt > $1.updatedAt })) { place in
-                        NavigationLink(destination: PlaceView(placeId: place.id)) {
+                        Button {
+                            TochikanHaptics.selection()
+                            routerPath?.navigate(to: .place(place.id))
+                        } label: {
                             placeRow(place)
                         }
+                        .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
                     }
                     .onDelete { indexSet in
                         let sorted = activePlaces.sorted(by: { $0.updatedAt > $1.updatedAt })
@@ -73,11 +78,13 @@ struct CollectionDetailView: View {
 
             Section("後続") {
                 if let existing = existingPublishedList {
-                    NavigationLink {
-                        PublishedListDetailView(listId: existing.id)
+                    Button {
+                        TochikanHaptics.selection()
+                        routerPath?.navigate(to: .publishedListDetail(existing.id))
                     } label: {
                         Label("共有リストを見る", systemImage: "globe.asia.australia.fill")
                     }
+                    .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
                     Button {
                         startRun(for: existing)
                     } label: {
@@ -93,20 +100,14 @@ struct CollectionDetailView: View {
             }
         }
         .navigationTitle(collection.name)
-        .navigationDestination(item: $publishedListDestination) { destination in
-            PublishedListDetailView(listId: destination.id)
-        }
-        .navigationDestination(item: $runDestination) { destination in
-            PublishedListRunView(runId: destination.id)
-        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("編集") {
-                    showingEditSheet = true
+                    presentedSheet = .edit
                 }
             }
         }
-        .sheet(isPresented: $showingEditSheet) {
+        .sheet(item: $presentedSheet) { _ in
             NavigationStack {
                 Form {
                     Section(header: Text("リストの名前")) {
@@ -154,7 +155,7 @@ struct CollectionDetailView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("キャンセル") { showingEditSheet = false }
+                        Button("キャンセル") { presentedSheet = nil }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("保存") {
@@ -172,7 +173,7 @@ struct CollectionDetailView: View {
                                 } catch {
                                     print("CollectionDetailView save error: \(error)")
                                 }
-                                showingEditSheet = false
+                                presentedSheet = nil
                             }
                         }
                         .disabled(editName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -275,7 +276,7 @@ struct CollectionDetailView: View {
         }
 
         try? context.save()
-        publishedListDestination = PublishedListDestination(id: list.id)
+        routerPath?.navigate(to: .publishedListDetail(list.id))
     }
 
     private func startRun(for list: PublishedList) {
@@ -286,6 +287,6 @@ struct CollectionDetailView: View {
             pins: pins,
             context: context
         )
-        runDestination = RunDestination(id: run.id)
+        routerPath?.navigate(to: .listRun(run.id))
     }
 }

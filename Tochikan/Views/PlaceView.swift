@@ -9,6 +9,7 @@ struct PlaceView: View {
     let placeId: UUID
 
     @Environment(AppRouter.self) private var router
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(filter: #Predicate<Place> { $0.deletedAt == nil },
@@ -29,7 +30,7 @@ struct PlaceView: View {
     @State private var editMapItemIdentifier = ""
     @State private var editPointOfInterestCategory = ""
     @State private var editSourceLabel = ""
-    @State private var showingCollectionSheet = false
+    @State private var collectionSheetPlace: Place?
 
     /// 後から組み込める範囲(手動操作なので少し広め)。
     private let addRadius: CLLocationDistance = 150
@@ -69,7 +70,7 @@ struct PlaceView: View {
             if let place {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("リストに追加・管理", systemImage: "list.bullet.rectangle") { showingCollectionSheet = true }
+                        Button("リストに追加・管理", systemImage: "list.bullet.rectangle") { collectionSheetPlace = place }
                         Button("編集", systemImage: "pencil") { beginEditing(place) }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -79,10 +80,8 @@ struct PlaceView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingCollectionSheet) {
-            if let place {
-                PlaceCollectionManagerView(place: place)
-            }
+        .sheet(item: $collectionSheetPlace) { place in
+            PlaceCollectionManagerView(place: place)
         }
         .sheet(item: $editorContext) { editorContext in
             placeEditor(for: editorContext)
@@ -152,9 +151,7 @@ struct PlaceView: View {
     private func checkInSection(_ place: Place) -> some View {
         Section {
             Button {
-                router.checkInPlaceId = place.id
-                router.captureRequested = true
-                dismiss()
+                router.requestCapture(preferredPlaceId: place.id)
             } label: {
                 Label("この店にチェックイン", systemImage: "camera.fill")
                     .font(.az(15, .bold))
@@ -173,20 +170,26 @@ struct PlaceView: View {
         if !memberships.isEmpty {
             Section("入っているリスト") {
                 ForEach(memberships) { collection in
-                    HStack(spacing: 10) {
-                        if UIImage(systemName: collection.systemIconName) != nil {
-                            Image(systemName: collection.systemIconName)
-                                .foregroundStyle(Color(hex: collection.colorHex))
-                                .frame(width: 24)
-                        } else {
-                            Text(collection.systemIconName)
-                                .font(.az(18))
-                                .frame(width: 24)
+                    Button {
+                        TochikanHaptics.selection()
+                        routerPath?.navigate(to: .collectionDetail(collection.id))
+                    } label: {
+                        HStack(spacing: 10) {
+                            if UIImage(systemName: collection.systemIconName) != nil {
+                                Image(systemName: collection.systemIconName)
+                                    .foregroundStyle(Color(hex: collection.colorHex))
+                                    .frame(width: 24)
+                            } else {
+                                Text(collection.systemIconName)
+                                    .font(.az(18))
+                                    .frame(width: 24)
+                            }
+                            Text(collection.name)
+                                .font(.az(15, .bold))
+                            Spacer()
                         }
-                        Text(collection.name)
-                            .font(.az(15, .bold))
-                        Spacer()
                     }
+                    .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
                 }
             }
         }
@@ -408,8 +411,9 @@ struct PlaceView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(pins) { pin in
-                NavigationLink {
-                    PinDetailView(pinId: pin.id)
+                Button {
+                    TochikanHaptics.selection()
+                    routerPath?.navigate(to: .pinDetail(pin.id))
                 } label: {
                     HStack(spacing: 12) {
                         iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other)
@@ -422,8 +426,10 @@ struct PlaceView: View {
                             Text(pin.createdAt.formatted(date: .abbreviated, time: .shortened))
                                 .font(.az(11)).foregroundStyle(.secondary)
                         }
+                        Spacer(minLength: 0)
                     }
                 }
+                .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
             }
             .onDelete { offsets in deleteRecords(at: offsets, place: place) }
         }

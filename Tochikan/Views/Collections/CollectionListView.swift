@@ -3,11 +3,12 @@ import SwiftData
 
 struct CollectionListView: View {
     @Environment(\.modelContext) private var context
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Query(filter: #Predicate<UserCollection> { $0.deletedAt == nil },
            sort: \UserCollection.updatedAt, order: .reverse)
     private var collections: [UserCollection]
 
-    @State private var showingAddSheet = false
+    @State private var presentedSheet: CollectionListSheet?
     @State private var newCollectionName = ""
     @State private var newCollectionSummary = ""
     @State private var newCollectionColor = Color.blue
@@ -15,10 +16,23 @@ struct CollectionListView: View {
 
     let commonEmojis = ["📌", "📍", "⭐", "❤️", "🍔", "☕", "🍺", "🍰", "🍜", "🍣", "🍎", "🎒", "🐶", "🐱", "📚", "💻", "🎬", "🎵", "⚽", "🚗", "✈️", "🏖", "🏕", "🗼", "🏰", "♨️", "🛍", "🎁", "🔥", "✨", "💡"]
 
+    private enum CollectionListSheet: Identifiable {
+        case create
+
+        var id: String {
+            switch self {
+            case .create: "create"
+            }
+        }
+    }
+
     var body: some View {
         List {
             ForEach(collections) { collection in
-                NavigationLink(destination: CollectionDetailView(collection: collection)) {
+                Button {
+                    TochikanHaptics.selection()
+                    routerPath?.navigate(to: .collectionDetail(collection.id))
+                } label: {
                     HStack {
                         if UIImage(systemName: collection.systemIconName) != nil {
                             Image(systemName: collection.systemIconName)
@@ -44,6 +58,7 @@ struct CollectionListView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
+                .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
                 .swipeActions {
                     Button(role: .destructive) {
                         delete(collection)
@@ -66,13 +81,13 @@ struct CollectionListView: View {
                     newCollectionSummary = ""
                     newCollectionColor = .blue
                     newCollectionIcon = "📌"
-                    showingAddSheet = true
+                    presentedSheet = .create
                 } label: {
                     Image(systemName: "plus")
                 }
             }
         }
-        .sheet(isPresented: $showingAddSheet) {
+        .sheet(item: $presentedSheet) { _ in
             NavigationStack {
                 Form {
                     Section(header: Text("リストの名前")) {
@@ -121,7 +136,7 @@ struct CollectionListView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("キャンセル") { showingAddSheet = false }
+                        Button("キャンセル") { presentedSheet = nil }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("作成") {
@@ -135,7 +150,7 @@ struct CollectionListView: View {
                                 }
                                 context.insert(newCollection)
                                 try? context.save()
-                                showingAddSheet = false
+                                presentedSheet = nil
                             }
                         }
                         .disabled(newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

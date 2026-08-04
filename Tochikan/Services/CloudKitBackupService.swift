@@ -21,7 +21,7 @@ enum CloudKitBackupService {
         var mediaAssetsFailed = 0
 
         var message: String {
-            "iCloudバックアップに保存しました: メディア\(mediaAssetsSaved)件 / 失敗\(mediaAssetsFailed)件"
+            "iCloudに保存しました: メディア\(mediaAssetsSaved)件 / 失敗\(mediaAssetsFailed)件"
         }
     }
 
@@ -29,7 +29,23 @@ enum CloudKitBackupService {
         var importSummary: DataPortability.ImportSummary
 
         var message: String {
-            "iCloudバックアップから取り込みました: \(importSummary.message)"
+            "iCloudから復元しました: \(importSummary.message)"
+        }
+    }
+
+    struct DeleteResult {
+        var snapshotsDeleted = 0
+        var mediaAssetsDeleted = 0
+
+        var totalDeleted: Int {
+            snapshotsDeleted + mediaAssetsDeleted
+        }
+
+        var message: String {
+            guard totalDeleted > 0 else {
+                return "iCloud上に削除する同期データはありませんでした"
+            }
+            return "iCloud上の同期データを削除しました: バックアップ\(snapshotsDeleted)件 / メディア\(mediaAssetsDeleted)件"
         }
     }
 
@@ -73,6 +89,16 @@ enum CloudKitBackupService {
 
         let summary = try DataPortability.import(from: temporaryURL, context: context)
         return RestoreResult(importSummary: summary)
+    }
+
+    static func deletePrivateData() async throws -> DeleteResult {
+        let database = TochikanCloudKit.container.privateCloudDatabase
+        let snapshotIDs = try await recordIDs(ofType: snapshotRecordType, in: database)
+        let mediaIDs = try await recordIDs(ofType: mediaRecordType, in: database)
+
+        let snapshotsDeleted = await deleteRecords(snapshotIDs, in: database)
+        let mediaAssetsDeleted = await deleteRecords(mediaIDs, in: database)
+        return DeleteResult(snapshotsDeleted: snapshotsDeleted, mediaAssetsDeleted: mediaAssetsDeleted)
     }
 
     private static func saveMediaAssets(database: CKDatabase) async -> (saved: Int, failed: Int) {
@@ -120,6 +146,45 @@ enum CloudKitBackupService {
             .map { allowed.contains($0) ? String($0) : "_" }
             .joined()
     }
+
+    private static func recordIDs(ofType recordType: String, in database: CKDatabase) async throws -> [CKRecord.ID] {
+        let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
+        var ids: [CKRecord.ID] = []
+        let initial = try await database.records(
+            matching: query,
+            desiredKeys: [],
+            resultsLimit: 200
+        )
+        ids.append(contentsOf: initial.matchResults.map(\.0))
+
+        var cursor = initial.queryCursor
+        while let currentCursor = cursor {
+            let page = try await database.records(
+                continuingMatchFrom: currentCursor,
+                desiredKeys: [],
+                resultsLimit: 200
+            )
+            ids.append(contentsOf: page.matchResults.map(\.0))
+            cursor = page.queryCursor
+        }
+
+        return ids
+    }
+
+    private static func deleteRecords(_ recordIDs: [CKRecord.ID], in database: CKDatabase) async -> Int {
+        var deleted = 0
+        for recordID in recordIDs {
+            do {
+                _ = try await database.deleteRecord(withID: recordID)
+                deleted += 1
+            } catch let error as CKError where error.code == .unknownItem {
+                continue
+            } catch {
+                continue
+            }
+        }
+        return deleted
+    }
 }
 
 private enum CloudKitBackupError: LocalizedError {
@@ -128,7 +193,7 @@ private enum CloudKitBackupError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingSnapshotAsset:
-            "Private DBのバックアップファイルを読み込めません"
+            "iCloud上に復元できるデータがありません"
         }
     }
 }

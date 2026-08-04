@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 
+@MainActor
 enum ExistingVisitStamping {
     @discardableResult
     static func backfill(run: ListRun, list: PublishedList, pins: [Pin], context: ModelContext) -> Int {
@@ -31,6 +32,7 @@ enum ExistingVisitStamping {
     }
 }
 
+@MainActor
 enum PublishedListMembershipStore {
     @discardableResult
     static func ensureAdded(
@@ -53,12 +55,14 @@ enum PublishedListMembershipStore {
             ExistingVisitStamping.backfill(run: activeRun, list: list, pins: pins, context: context)
             list.updatedAt = now
             try? context.save()
+            CloudKitSyncService.scheduleAfterLocalSave(context: context)
             return activeRun
         }
 
         if let completedRun = runs.first(where: { $0.deletedAt == nil && $0.listId == list.id && $0.completedAt != nil }) {
             list.updatedAt = now
             try? context.save()
+            CloudKitSyncService.scheduleAfterLocalSave(context: context)
             return completedRun
         }
 
@@ -67,6 +71,7 @@ enum PublishedListMembershipStore {
         ExistingVisitStamping.backfill(run: run, list: list, pins: pins, context: context)
         list.updatedAt = now
         try? context.save()
+        CloudKitSyncService.scheduleAfterLocalSave(context: context)
         return run
     }
 
@@ -89,5 +94,6 @@ enum PublishedListMembershipStore {
         }
         list.updatedAt = now
         try? context.save()
+        CloudKitSyncService.scheduleAfterLocalSave(context: context)
     }
 }

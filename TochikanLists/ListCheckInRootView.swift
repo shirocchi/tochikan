@@ -53,12 +53,14 @@ struct ListCheckInRootView: View {
                         selectedTab: homeSelectedTab,
                         onPhotoCheckIn: { beginPhotoCheckIn(startsFinderOpen: true) }
                     )
+                    .withAppNavigationDestinations()
                 }
             }
 
             tabLayer(.active) {
                 NavigationStack {
                     ListRunLibraryView()
+                        .withAppNavigationDestinations()
                 }
             }
 
@@ -67,12 +69,14 @@ struct ListCheckInRootView: View {
                     MapScreen()
                         .navigationTitle("地図")
                         .navigationBarTitleDisplayMode(.inline)
+                        .withAppNavigationDestinations()
                 }
             }
 
             tabLayer(.history) {
                 NavigationStack {
                     ListCheckInHistoryView()
+                        .withAppNavigationDestinations()
                 }
             }
         }
@@ -93,21 +97,15 @@ struct ListCheckInRootView: View {
         .onAppear {
             locationManager.requestAuthorizationAndStart()
             walkSession.adoptRunningActivityIfNeeded()
-            if let url = router.pendingListImportURL {
-                importSharedList(from: url)
+            if let command = router.command {
+                handleAppCommand(command)
+                router.command = nil
             }
         }
-        .onChange(of: router.captureRequested) { _, requested in
-            guard requested else { return }
-            preferredCheckInPlaceId = router.checkInPlaceId
-            tabBeforeCapture = .home
-            beginPhotoCheckIn(startsFinderOpen: true)
-            router.checkInPlaceId = nil
-            router.captureRequested = false
-        }
-        .onChange(of: router.pendingListImportURL) { _, url in
-            guard let url else { return }
-            importSharedList(from: url)
+        .onChange(of: router.command) { _, command in
+            guard let command else { return }
+            handleAppCommand(command)
+            router.command = nil
         }
         .alert(router.message ?? "", isPresented: Binding(get: { router.message != nil },
                                                           set: { if !$0 { router.message = nil } })) {
@@ -178,6 +176,17 @@ struct ListCheckInRootView: View {
         locationManager.currentLocation?.coordinate ?? Self.fallbackCenter
     }
 
+    private func handleAppCommand(_ command: AppCommand) {
+        switch command {
+        case .capture(let request):
+            preferredCheckInPlaceId = request.preferredPlaceId
+            tabBeforeCapture = .home
+            beginPhotoCheckIn(startsFinderOpen: request.startsFinderOpen)
+        case .importList(let request):
+            importSharedList(from: request.url)
+        }
+    }
+
     private func beginPhotoCheckIn(startsFinderOpen: Bool) {
         formStartsFinderOpen = startsFinderOpen
         formMode = .new(latitude: currentCoordinate.latitude, longitude: currentCoordinate.longitude)
@@ -190,7 +199,6 @@ struct ListCheckInRootView: View {
     }
 
     private func importSharedList(from url: URL) {
-        defer { router.pendingListImportURL = nil }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -231,9 +239,7 @@ private struct ListCheckInHomeView: View {
                         sectionTitle("マイリスト")
                         VStack(spacing: 10) {
                             ForEach(activeRuns.prefix(3)) { run in
-                                NavigationLink {
-                                    PublishedListRunView(runId: run.id)
-                                } label: {
+                                NavigationLink(value: Route.listRun(run.id)) {
                                     ActiveRunCard(run: run)
                                 }
                                 .buttonStyle(.plain)
@@ -485,9 +491,7 @@ private struct ListCheckInHistoryView: View {
     var body: some View {
         List {
             ForEach(pins) { pin in
-                NavigationLink {
-                    PinDetailView(pinId: pin.id)
-                } label: {
+                NavigationLink(value: Route.pinDetail(pin.id)) {
                     HStack(spacing: 12) {
                         Image(systemName: "checkmark.seal.fill")
                             .font(.az(18, .bold))

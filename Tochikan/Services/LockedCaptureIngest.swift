@@ -68,11 +68,13 @@ enum LockedCaptureIngest {
             context.insert(pin)
             context.insert(photo)
             try? context.save()
+            CloudKitSyncService.scheduleAfterLocalSave(context: context)
 
             // 住所をバックグラウンド補完(セッション名・集計の粒度のため)
             let filled = await GeocodingService.filledLocation(from: pin.location)
             pin.location = filled
             try? context.save()
+            CloudKitSyncService.scheduleAfterLocalSave(context: context)
         }
 
         // 取り込んだセッションコンテンツは破棄(再取り込み防止)

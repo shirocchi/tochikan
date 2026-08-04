@@ -14,59 +14,68 @@ struct RootTabView: View {
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var pins: [Pin]
 
     @State private var selectedTab: AppTab = .map
-    /// 「＋」を押す直前に居たタブ。フォームを閉じたらここへ戻す。
-    @State private var tabBeforeCapture: AppTab = .map
-    // チェックインフォームは下ナビの中央アクションから即提示し、タブ遷移を介さない。
-    @State private var formMode: PinFormMode?
-    @State private var preferredCheckInPlaceId: UUID?
-    @State private var formStartsFinderOpen = false
+    @State private var tabRouter = TabRouter()
+    @State private var capturePresentation: CapturePresentation?
+    @State private var showsRootNavigation = true
 
     /// 現在地が取れないときの中心(東京駅)。
     private static let fallbackCenter = CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125)
 
     var body: some View {
         ZStack {
-            tabLayer(.map) {
-                MapScreen()
-            }
+            ZStack {
+                tabLayer(.map) {
+                    tabNavigationStack(.map) {
+                        MapScreen()
+                    }
+                }
 
-            tabLayer(.lists) {
-                NavigationStack {
-                    ListBooksHomeView()
+                tabLayer(.lists) {
+                    tabNavigationStack(.lists) {
+                        ListBooksHomeView()
+                    }
+                }
+
+                tabLayer(.records) {
+                    tabNavigationStack(.records) {
+                        RecordsHomeView()
+                    }
+                }
+
+                tabLayer(.profile) {
+                    tabNavigationStack(.profile) {
+                        ProfileHomeView()
+                    }
                 }
             }
+            .clipped()
 
-            tabLayer(.records) {
-                NavigationStack {
-                    RecordsHomeView()
+            if let presentation = capturePresentation {
+                PinFormView(mode: presentation.mode,
+                            startsFinderOpen: presentation.startsFinderOpen,
+                            preferredPlaceId: presentation.preferredPlaceId) {
+                    dismissCapture(presentation)
                 }
-            }
-
-            tabLayer(.profile) {
-                NavigationStack {
-                    ProfileHomeView()
-                }
+                .ignoresSafeArea(.container, edges: .all)
+                .zIndex(10)
             }
         }
         .overlay(alignment: .bottom) {
-            FloatingNavigationControls(items: rootNavigationItems,
-                                       selected: selectedTab,
-                                       action: AppTab.capture) { tab in
-                selectTab(tab)
-            }
-        }
-        .fullScreenCover(item: $formMode) { mode in
-            PinFormView(mode: mode,
-                        startsFinderOpen: formStartsFinderOpen,
-                        preferredPlaceId: preferredCheckInPlaceId) {
-                dismissForm()
+            if showsRootNavigation {
+                FloatingNavigationControls(items: rootNavigationItems,
+                                           selected: selectedTab,
+                                           action: AppTab.capture) { tab in
+                    selectTab(tab)
+                }
+                .transition(.opacity)
             }
         }
         .onAppear {
             locationManager.requestAuthorizationAndStart()
             walkSession.adoptRunningActivityIfNeeded()   // 前回終了し損ねた Live Activity を回収
-            if let url = router.pendingListImportURL {
-                importSharedList(from: url)
+            if let command = router.command {
+                handleAppCommand(command)
+                router.command = nil
             }
         }
         .task {
@@ -79,17 +88,14 @@ struct RootTabView: View {
                 fallback: { locationManager.currentLocation?.coordinate ?? Self.fallbackCenter }
             )
         }
-        .onChange(of: router.captureRequested) { _, requested in
-            if requested { handleCaptureRequest() }
-        }
-        .onChange(of: router.pendingListImportURL) { _, url in
-            guard let url else { return }
-            importSharedList(from: url)
+        .onChange(of: router.command) { _, command in
+            guard let command else { return }
+            handleAppCommand(command)
+            router.command = nil
         }
         .alert(router.message ?? "", isPresented: Binding(get: { router.message != nil }, set: { if !$0 { router.message = nil } })) {
             Button("OK") {}
         }
-        .clipped()
     }
 
     @ViewBuilder
@@ -102,6 +108,18 @@ struct RootTabView: View {
         .allowsHitTesting(selectedTab == tab)
         .accessibilityHidden(selectedTab != tab)
         .zIndex(selectedTab == tab ? 1 : 0)
+    }
+
+    private func tabNavigationStack<Content: View>(
+        _ tab: AppTab,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        let routerPath = tabRouter.router(for: tab)
+        return NavigationStack(path: tabRouter.binding(for: tab)) {
+            content()
+                .withAppNavigationDestinations()
+        }
+        .environment(routerPath)
     }
 
     private var rootNavigationItems: [BottomNavigationItem<AppTab>] {
@@ -120,17 +138,19 @@ struct RootTabView: View {
             return
         }
 
-        tabBeforeCapture = selectedTab
-        preferredCheckInPlaceId = nil
-        formStartsFinderOpen = true
-        formMode = .new(latitude: currentCoordinate.latitude,
-                        longitude: currentCoordinate.longitude)
+        presentCapture(
+            CaptureRequest(
+                preferredPlaceId: nil,
+                returnTab: selectedTab,
+                startsFinderOpen: true
+            )
+        )
     }
 
     private func showTab(_ tab: AppTab) {
         guard tab != .capture else { return }
         guard selectedTab != tab else { return }
-        withAnimation(.spring(duration: 0.32, bounce: 0.10)) {
+        withAnimation(TochikanDesign.Motion.tabSwitch) {
             selectedTab = tab
         }
     }
@@ -140,25 +160,34 @@ struct RootTabView: View {
     }
 
     private func tabIndex(_ tab: AppTab) -> Int {
-        Self.pageTabs.firstIndex(of: tab) ?? 0
+        AppTab.pageTabs.firstIndex(of: tab) ?? 0
     }
 
-    private static let pageTabs: [AppTab] = [.map, .lists, .records, .profile]
+    private func handleAppCommand(_ command: AppCommand) {
+        switch command {
+        case .capture(let request):
+            presentCapture(request)
+        case .importList(let request):
+            importSharedList(from: request.url)
+        }
+    }
 
-    /// Live Activity / ウィジェットの「撮る」: finder を開いて開始。閉じたら地図へ。
-    private func handleCaptureRequest() {
-        guard router.captureRequested else { return }
-        preferredCheckInPlaceId = router.checkInPlaceId
-        tabBeforeCapture = .map
-        formStartsFinderOpen = true
-        formMode = .new(latitude: currentCoordinate.latitude,
-                        longitude: currentCoordinate.longitude)
-        router.checkInPlaceId = nil
-        router.captureRequested = false
+    private func presentCapture(_ request: CaptureRequest) {
+        TochikanHaptics.medium()
+        let coordinate = currentCoordinate
+        let returnTab = request.returnTab ?? selectedTab
+        capturePresentation = CapturePresentation(
+            mode: .new(latitude: coordinate.latitude, longitude: coordinate.longitude),
+            preferredPlaceId: request.preferredPlaceId,
+            returnTab: returnTab,
+            startsFinderOpen: request.startsFinderOpen
+        )
+        withAnimation(.easeOut(duration: 0.08)) {
+            showsRootNavigation = false
+        }
     }
 
     private func importSharedList(from url: URL) {
-        defer { router.pendingListImportURL = nil }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -171,12 +200,26 @@ struct RootTabView: View {
         }
     }
 
-    private func dismissForm() {
-        formMode = nil
-        preferredCheckInPlaceId = nil
-        formStartsFinderOpen = false
-        showTab(tabBeforeCapture)          // 元いたタブへ戻す
+    private func dismissCapture(_ presentation: CapturePresentation?) {
+        let returnTab = presentation?.returnTab ?? capturePresentation?.returnTab ?? selectedTab
+        restoreTabAfterCapture(returnTab)
+
+        withAnimation(.easeOut(duration: 0.05)) {
+            capturePresentation = nil
+            showsRootNavigation = true
+        }
+
         softDeleteEmptyPlaces()
+    }
+
+    private func restoreTabAfterCapture(_ tab: AppTab) {
+        guard tab != .capture else { return }
+        guard selectedTab != tab else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            selectedTab = tab
+        }
     }
 
     /// visitを持たなくなった Place をソフト削除(チェックインキャンセル等の後始末)。
@@ -199,6 +242,7 @@ struct RootTabView: View {
 }
 
 private struct RecordsHomeView: View {
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
            sort: \Pin.createdAt, order: .reverse)
     private var pins: [Pin]
@@ -224,6 +268,9 @@ private struct RecordsHomeView: View {
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
+                    .onChange(of: mode) { _, _ in
+                        TochikanHaptics.selection()
+                    }
 
                     switch mode {
                     case .timeline:
@@ -247,15 +294,17 @@ private struct RecordsHomeView: View {
             ForEach(daySections) { section in
                 Section(dayTitle(section.date)) {
                     ForEach(section.pins) { pin in
-                        NavigationLink {
-                            PinDetailView(pinId: pin.id)
+                        Button {
+                            TochikanHaptics.selection()
+                            routerPath?.navigate(to: .pinDetail(pin.id))
                         } label: {
                             recordRow(pin)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
                         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
+                        .tochikanScrollLift()
                     }
                 }
             }
@@ -274,7 +323,10 @@ private struct RecordsHomeView: View {
             locationText: pin.location.formattedAddress,
             categoryText: (pin.category ?? .other).label,
             categorySystemImage: (pin.category ?? .other).symbolName,
-            tags: reactionTags(for: pin)
+            tags: reactionTags(for: pin),
+            photoCount: (pin.photos ?? []).count,
+            isFavorite: pin.isFavorite,
+            accentColor: (pin.category ?? .other).tint
         ) {
             recordCardMedia(pin)
         }
@@ -397,6 +449,7 @@ private struct RecordDaySection: Identifiable {
 }
 
 private struct CalendarHomeView: View {
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
            sort: \Pin.createdAt, order: .reverse)
     private var pins: [Pin]
@@ -463,12 +516,13 @@ private struct CalendarHomeView: View {
     @ViewBuilder
     private func dayCell(_ day: Date) -> some View {
         if pinsByDay[day] != nil {
-            NavigationLink {
-                DayDetailView(date: day)
+            Button {
+                TochikanHaptics.selection()
+                routerPath?.navigate(to: .dayDetail(day))
             } label: {
                 dayCellContent(day, hasPins: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TochikanPressButtonStyle(scale: 0.92, opacity: 0.90))
         } else {
             dayCellContent(day, hasPins: false)
         }
@@ -557,6 +611,7 @@ private struct CalendarHomeView: View {
 }
 
 private struct ProfileHomeView: View {
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Query(filter: #Predicate<Place> { $0.deletedAt == nil })
     private var places: [Place]
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil },
@@ -574,6 +629,10 @@ private struct ProfileHomeView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     profileIdentityCard
 
+                    ProfileInsightCard(monthCount: currentMonthVisitCount,
+                                       latestVisitText: latestVisitText,
+                                       favoriteCount: favoriteVisitCount)
+
                     VStack(alignment: .leading, spacing: 10) {
                         TochikanSectionHeader("サマリー")
                         LazyVGrid(columns: summaryColumns, spacing: 10) {
@@ -587,12 +646,15 @@ private struct ProfileHomeView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         TochikanSectionHeader("設定")
                         VStack(spacing: 0) {
-                            NavigationLink(destination: AccountView()) {
+                            Button {
+                                TochikanHaptics.selection()
+                                routerPath?.navigate(to: .account)
+                            } label: {
                                 ProfileSettingsRow(title: "データ管理",
-                                                   subtitle: "iCloudバックアップと公開リスト",
+                                                   subtitle: "iCloud自動同期と公開リスト",
                                                    systemImage: "externaldrive.connected.to.line.below")
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
 
                             Divider()
                                 .padding(.leading, 54)
@@ -624,15 +686,21 @@ private struct ProfileHomeView: View {
     }
 
     private var profileIdentityCard: some View {
-        HStack(spacing: 14) {
-            Text("🍽")
-                .font(.az(TochikanDesign.FontSize.sectionTitle))
-                .frame(width: 56, height: 56)
-                .background(Color.accentColor.opacity(0.12), in: Circle())
+        HStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(Color.accentColor.opacity(0.12))
+                Circle()
+                    .stroke(Color.accentColor.opacity(0.18), lineWidth: 8)
+                    .padding(4)
+                Text("🍽")
+                    .font(.az(TochikanDesign.FontSize.sectionTitle))
+            }
+            .frame(width: 64, height: 64)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("自分のmaplist")
-                    .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
+                    .font(.az(24, .bold))
                     .foregroundStyle(.primary)
                 Text(shortLocalId)
                     .font(.az(TochikanDesign.FontSize.meta, .semibold))
@@ -641,17 +709,97 @@ private struct ProfileHomeView: View {
 
             Spacer()
         }
-        .padding(16)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
-        .tochikanShadow(TochikanDesign.Shadow.small)
+        .padding(18)
+        .tochikanRichCard(cornerRadius: 18)
     }
 
     private var visitedPlaceCount: Int {
         Set(pins.compactMap(\.assignedPlaceId)).count
     }
 
+    private var currentMonthVisitCount: Int {
+        let calendar = Calendar.current
+        return pins.filter { calendar.isDate($0.createdAt, equalTo: Date(), toGranularity: .month) }.count
+    }
+
+    private var favoriteVisitCount: Int {
+        pins.filter(\.isFavorite).count
+    }
+
+    private var latestVisitText: String {
+        guard let latest = pins.first else { return "まだ記録なし" }
+        return latest.createdAt.formatted(date: .abbreviated, time: .shortened)
+    }
+
     private var shortLocalId: String {
         "Local ID " + String(LocalIdentity.current.uuidString.prefix(8))
+    }
+}
+
+private struct ProfileInsightCard: View {
+    let monthCount: Int
+    let latestVisitText: String
+    let favoriteCount: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("今の土地勘")
+                        .font(.az(TochikanDesign.FontSize.cardTitle, .bold))
+                    Text("記録が増えるほど、自分だけの街の輪郭が濃くなる")
+                        .font(.az(TochikanDesign.FontSize.meta, .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "sparkles")
+                    .font(.az(22, .bold))
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            HStack(spacing: 10) {
+                ProfileInsightPill(title: "今月", value: "\(monthCount)", systemImage: "calendar")
+                ProfileInsightPill(title: "最新", value: latestVisitText, systemImage: "clock")
+                ProfileInsightPill(title: "好き", value: "\(favoriteCount)", systemImage: "heart.fill")
+            }
+        }
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+                .overlay(alignment: .topTrailing) {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.13))
+                        .frame(width: 160, height: 160)
+                        .offset(x: 44, y: -76)
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .tochikanShadow(TochikanDesign.Shadow.small)
+    }
+}
+
+private struct ProfileInsightPill: View {
+    let title: String
+    let value: String
+    let systemImage: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.az(14, .bold))
+                .foregroundStyle(Color.accentColor)
+            Text(value)
+                .font(.az(13, .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.68)
+            Text(title)
+                .font(.az(10, .bold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+        .background(Color(.systemBackground).opacity(0.82), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -678,8 +826,9 @@ private struct ProfileSummaryCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: systemImage)
                 .font(.az(TochikanDesign.FontSize.headerIcon, .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 34, height: 34, alignment: .leading)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(value)
@@ -690,11 +839,16 @@ private struct ProfileSummaryCard: View {
                     .font(.az(TochikanDesign.FontSize.meta, .semibold))
                     .foregroundStyle(.secondary)
             }
+
+            Spacer(minLength: 0)
+
+            Capsule()
+                .fill(Color.accentColor.opacity(0.16))
+                .frame(height: 5)
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: TochikanDesign.Radius.card, style: .continuous))
-        .tochikanShadow(TochikanDesign.Shadow.small)
+        .tochikanRichCard(cornerRadius: 16)
     }
 }
 

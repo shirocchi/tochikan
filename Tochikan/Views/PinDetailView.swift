@@ -11,6 +11,7 @@ import AVKit
 struct PinDetailView: View {
     let pinId: UUID
 
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(filter: #Predicate<Place> { $0.deletedAt == nil },
@@ -80,10 +81,16 @@ struct PinDetailView: View {
                         pin.isFavorite.toggle()
                         pin.updatedAt = Date()
                         try? context.save()
+                        if pin.isFavorite {
+                            TochikanHaptics.success()
+                        } else {
+                            TochikanHaptics.selection()
+                        }
                     } label: {
                         Image(systemName: pin.isFavorite ? "heart.fill" : "heart")
                             .font(.az(13))
                             .foregroundStyle(pin.isFavorite ? .red : .primary)
+                            .symbolEffect(.bounce, value: pin.isFavorite)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -410,12 +417,14 @@ struct PinDetailView: View {
         let activePlace = assignedPlace(for: pin)
         VStack(spacing: 8) {
             if let place = activePlace {
-                NavigationLink {
-                    PlaceView(placeId: place.id)
+                Button {
+                    TochikanHaptics.selection()
+                    routerPath?.navigate(to: .place(place.id))
                 } label: {
                     Label(place.name.isEmpty ? "この店のページ" : place.name, systemImage: "mappin.circle.fill")
                         .font(.az(15))
                 }
+                .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
             }
 
             Button {

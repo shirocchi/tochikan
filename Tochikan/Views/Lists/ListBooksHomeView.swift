@@ -1,6 +1,5 @@
 import SwiftData
 import SwiftUI
-import UIKit
 
 struct ListBooksHomeView: View {
     @Environment(\.modelContext) private var context
@@ -427,6 +426,7 @@ private struct ListBooksShelfCard: View {
         ListBooksCoverSurface(item: item, size: ListBooksHeroMetrics.shelfCoverSize)
             .opacity(isInOpeningShelf ? 0 : 1)
             .animation(.none, value: config.showDetailView)
+            .tochikanScrollLift(axis: .horizontal)
     }
 
     private var isInOpeningShelf: Bool {
@@ -436,6 +436,7 @@ private struct ListBooksShelfCard: View {
 
     private func open() {
         guard config.selectedItem == nil else { return }
+        TochikanHaptics.selection()
 
         config.scrollPosition = .init(idType: String.self)
         config.sourceFrame = frameRect
@@ -449,7 +450,7 @@ private struct ListBooksShelfCard: View {
         config.showDetailView = false
         config.scrollPosition.scrollTo(id: item.id)
 
-        withAnimation(.spring(duration: 0.30, bounce: 0.22)) {
+        withAnimation(TochikanDesign.Motion.cardOpen) {
             config.openProgress = 1
             config.showDetailView = true
         }
@@ -470,6 +471,7 @@ private struct ListBooksShelfPressStyle: ButtonStyle {
 }
 
 private struct ListBooksDetailOverlay: View {
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Binding var config: ListBooksHeroConfig
     @State private var isAnyCardScrolled = false
     @State private var activePullDistance: CGFloat = 0
@@ -510,6 +512,9 @@ private struct ListBooksDetailOverlay: View {
                             },
                             onClose: { isPullClose in
                                 close(keepsPullDistanceDuringAnimation: isPullClose)
+                            },
+                            onOpenFullPage: {
+                                openFullPage(item)
                             }
                         )
                         .frame(width: geometry.size.width - (parentPadding * 2))
@@ -553,13 +558,46 @@ private struct ListBooksDetailOverlay: View {
         if !keepsPullDistanceDuringAnimation {
             activePullDistance = 0
         }
-        withAnimation(.spring(duration: 0.30, bounce: 0.22), completionCriteria: .removed) {
+        TochikanHaptics.light()
+        withAnimation(TochikanDesign.Motion.cardOpen, completionCriteria: .removed) {
             config.openProgress = 0
             config.showDetailView = false
         } completion: {
             activePullDistance = 0
             config.reset()
         }
+    }
+
+    private func openFullPage(_ item: ListBooksItem) {
+        guard let route = route(for: item) else { return }
+        isAnyCardScrolled = false
+        activePullDistance = 0
+
+        TochikanHaptics.selection()
+        withAnimation(.spring(duration: 0.24, bounce: 0.12)) {
+            config.openProgress = 0
+            config.showDetailView = false
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 240_000_000)
+            config.reset()
+            routerPath?.navigate(to: route)
+        }
+    }
+
+    private func route(for item: ListBooksItem) -> Route? {
+        switch item.kind {
+        case .userList:
+            return uuid(from: item.id, prefix: "user-").map(Route.collectionDetail)
+        case .library, .explore:
+            return uuid(from: item.id, prefix: "published-").map(Route.publishedListDetail)
+        }
+    }
+
+    private func uuid(from value: String, prefix: String) -> UUID? {
+        guard value.hasPrefix(prefix) else { return nil }
+        return UUID(uuidString: String(value.dropFirst(prefix.count)))
     }
 }
 
@@ -574,6 +612,7 @@ private struct ListBooksDetailCard: View {
     let isScrolled: (Bool) -> Void
     let pullChanged: (CGFloat) -> Void
     let onClose: (_ isPullClose: Bool) -> Void
+    let onOpenFullPage: () -> Void
 
     @State private var scrollProperties: ScrollGeometry = .init(
         contentOffset: .zero,
@@ -822,27 +861,17 @@ private struct ListBooksDetailCard: View {
 
             Spacer()
 
-            HStack(spacing: 18) {
-                Button {} label: {
-                    Image(systemName: "checkmark")
-                        .font(.az(24))
-                        .foregroundStyle(.white)
-                        .frame(width: 42, height: 48)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("完了")
-
-                Button {} label: {
-                    Image(systemName: "ellipsis")
-                        .font(.az(22))
-                        .foregroundStyle(.white)
-                        .frame(width: 42, height: 48)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("その他")
+            Button {
+                onOpenFullPage()
+            } label: {
+                Image(systemName: "arrow.up.forward.app")
+                    .font(.az(22))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 48)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("詳細を開く")
         }
         .buttonStyle(.plain)
         .frame(height: ListBooksHeroMetrics.fixedHeaderHeight)
@@ -991,10 +1020,10 @@ private struct ListBooksCoverSurface: View {
     var body: some View {
         ListBooksCoverView(item: item)
             .frame(width: size.width, height: size.height)
-            .shadow(color: TochikanDesign.Shadow.card.color,
-                    radius: TochikanDesign.Shadow.card.radius * scale,
-                    x: TochikanDesign.Shadow.card.x,
-                    y: TochikanDesign.Shadow.card.y * scale)
+            .shadow(color: TochikanDesign.Shadow.richCard.color,
+                    radius: TochikanDesign.Shadow.richCard.radius * scale,
+                    x: TochikanDesign.Shadow.richCard.x,
+                    y: TochikanDesign.Shadow.richCard.y * scale)
     }
 
     private var scale: CGFloat {
@@ -1013,19 +1042,38 @@ private struct ListBooksCoverView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 3 * scale, style: .continuous)
                     .fill(Color.white)
+                    .overlay(alignment: .topTrailing) {
+                        Circle()
+                            .fill(ListBooksPalette.color(for: item).opacity(0.12))
+                            .frame(width: 92 * scale, height: 92 * scale)
+                            .offset(x: 34 * scale, y: -38 * scale)
+                    }
 
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 6 * scale) {
-                        Text(item.title)
-                            .font(.az(17 * scale, .bold))
-                            .foregroundStyle(.black)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.66)
+                    HStack(alignment: .top, spacing: 8 * scale) {
+                        VStack(alignment: .leading, spacing: 6 * scale) {
+                            Text(item.title)
+                                .font(.az(17 * scale, .bold))
+                                .foregroundStyle(.black)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.66)
 
-                        Text(item.author)
-                            .font(.az(10 * scale, .bold))
-                            .foregroundStyle(.black.opacity(0.74))
+                            Text(item.author)
+                                .font(.az(10 * scale, .bold))
+                                .foregroundStyle(.black.opacity(0.74))
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 4 * scale)
+
+                        Text(item.kind.title)
+                            .font(.az(7 * scale, .bold))
+                            .tracking(0.6 * scale)
+                            .foregroundStyle(.white)
                             .lineLimit(1)
+                            .padding(.horizontal, 7 * scale)
+                            .padding(.vertical, 5 * scale)
+                            .background(ListBooksPalette.color(for: item), in: Capsule())
                     }
                     .padding(.top, 16 * scale)
                     .padding(.horizontal, 14 * scale)
@@ -1052,6 +1100,11 @@ private struct ListBooksCoverView: View {
                     }
                     .frame(width: mediaSide, height: mediaSide)
                     .clipShape(.rect(cornerRadius: 1 * scale))
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(colors: [.clear, .black.opacity(0.16)],
+                                       startPoint: .center,
+                                       endPoint: .bottom)
+                    }
                     .frame(maxWidth: .infinity)
 
                     Spacer(minLength: 10 * scale)
@@ -1062,6 +1115,19 @@ private struct ListBooksCoverView: View {
                             .tracking(1.1 * scale)
                         Text(item.primaryText)
                             .font(.az(9 * scale, .bold))
+
+                        GeometryReader { proxy in
+                            Capsule()
+                                .fill(Color.black.opacity(0.08))
+                                .overlay(alignment: .leading) {
+                                    Capsule()
+                                        .fill(ListBooksPalette.color(for: item))
+                                        .frame(width: proxy.size.width * progressFraction)
+                                }
+                        }
+                        .frame(height: 4 * scale)
+                        .padding(.horizontal, 22 * scale)
+                        .padding(.top, 4 * scale)
                     }
                     .foregroundStyle(.black.opacity(0.48))
                     .frame(maxWidth: .infinity)
@@ -1074,6 +1140,12 @@ private struct ListBooksCoverView: View {
                     .stroke(.black.opacity(0.06), lineWidth: max(scale, 1))
             }
         }
+    }
+
+    private var progressFraction: CGFloat {
+        let parts = item.primaryText.split(separator: "/").compactMap { Double($0) }
+        guard parts.count == 2, parts[1] > 0 else { return 0 }
+        return min(max(CGFloat(parts[0] / parts[1]), 0), 1)
     }
 }
 
@@ -1439,15 +1511,6 @@ private enum LocalUserDisplayName {
         if let stored = UserDefaults.standard.string(forKey: usernameKey),
            !stored.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return stored
-        }
-
-        let deviceName = UIDevice.current.name
-        let cleaned = deviceName
-            .replacingOccurrences(of: "のiPhone", with: "")
-            .replacingOccurrences(of: "'s iPhone", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleaned.isEmpty && cleaned != deviceName {
-            return cleaned
         }
 
         return "自分"

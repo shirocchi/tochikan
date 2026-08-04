@@ -5,15 +5,27 @@ import Foundation
 @MainActor
 @Observable
 final class AppRouter {
-    /// Live Activity / ウィジェットから「撮る」が押されたら true(フィルムfinderを開いて開始)。
-    var captureRequested = false
-
-    /// Place 詳細など、対象の店が確定している状態でチェックインを始める場合の候補。
-    var checkInPlaceId: UUID?
-
-    /// LINE / AirDrop / Files などで受け取った Tochikan リストファイル。
-    var pendingListImportURL: URL?
+    /// Deep Link / 子画面 / ファイル受け取りからRootへ渡す単発イベント。
+    var command: AppCommand?
 
     /// アプリ全体で表示する軽い結果メッセージ。
     var message: String?
+
+    func requestCapture(
+        preferredPlaceId: UUID? = nil,
+        returnTab: AppTab? = nil,
+        startsFinderOpen: Bool = true
+    ) {
+        command = .capture(
+            CaptureRequest(
+                preferredPlaceId: preferredPlaceId,
+                returnTab: returnTab,
+                startsFinderOpen: startsFinderOpen
+            )
+        )
+    }
+
+    func requestListImport(from url: URL) {
+        command = .importList(ListImportRequest(url: url))
+    }
 }

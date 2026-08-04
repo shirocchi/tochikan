@@ -1,6 +1,14 @@
 import SwiftUI
 
 enum TochikanDesign {
+    enum Motion {
+        static let press = Animation.easeOut(duration: 0.08)
+        static let settle = Animation.spring(response: 0.24, dampingFraction: 0.72)
+        static let tabSwitch = Animation.spring(duration: 0.32, bounce: 0.10)
+        static let cardOpen = Animation.spring(duration: 0.30, bounce: 0.22)
+        static let sheetSnap = Animation.spring(response: 0.42, dampingFraction: 0.86)
+    }
+
     enum FontSize {
         static let pageTitle: CGFloat = 34
         static let pageSubtitle: CGFloat = 14
@@ -26,6 +34,7 @@ enum TochikanDesign {
     enum Shadow {
         static let small = TochikanShadow(color: .black.opacity(0.10), radius: 10, x: 0, y: 6)
         static let card = TochikanShadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 8)
+        static let richCard = TochikanShadow(color: .black.opacity(0.15), radius: 22, x: 0, y: 14)
         static let floating = TochikanShadow(color: .black.opacity(0.16), radius: 18, x: 0, y: -4)
     }
 }

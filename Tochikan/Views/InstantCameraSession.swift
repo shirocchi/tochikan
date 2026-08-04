@@ -2,14 +2,12 @@ import AVFoundation
 import UIKit
 
 /// ぴこり風インスタントカメラのセッション(単一カメラ・前後反転・フラッシュ・カメラコントロール)。
-final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureSessionControlsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureFileOutputRecordingDelegate, @unchecked Sendable {
+final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCaptureSessionControlsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
     let preview = AVCaptureVideoPreviewLayer()
     private let output = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
-    private let movieOutput = AVCaptureMovieFileOutput()
     private var input: AVCaptureDeviceInput?
-    private var audioInput: AVCaptureDeviceInput?
     private var device: AVCaptureDevice?
     private var position: AVCaptureDevice.Position = .back
     var flashMode: AVCaptureDevice.FlashMode = .off
@@ -18,10 +16,8 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
     var onDitherPreviewFrameChange: ((UIImage?) -> Void)?
     var allowsFilmControls = true
     private let queue = DispatchQueue(label: "tochikan.instantcam")
-    private var completion: ((UIImage?) -> Void)?
+    private var completion: (@MainActor @Sendable (UIImage?) -> Void)?
     private var controlsAdded = false
-    private var movieOutputConfigured = false
-    private var videoCompletion: (@MainActor @Sendable (URL?, Double, CGSize) -> Void)?
     private var filmPicker: AVCaptureIndexPicker?
     private var selectedFilmPreset: FilmPreset = .standard
     private var selectedFilmGrainAmount = FilmPreset.defaultGrainAmount
@@ -37,7 +33,6 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
             session.beginConfiguration()
             session.sessionPreset = .high
             setInput(.back)
-            setAudioInputIfAuthorized()
             if session.canAddOutput(output) { session.addOutput(output) }
             if session.canAddOutput(videoOutput) {
                 videoOutput.alwaysDiscardsLateVideoFrames = true
@@ -47,11 +42,6 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
                 videoOutput.setSampleBufferDelegate(self, queue: queue)
                 session.addOutput(videoOutput)
                 syncVideoOutputConnection(mirrored: position == .front)
-            }
-            if session.canAddOutput(movieOutput) {
-                session.addOutput(movieOutput)
-                movieOutputConfigured = true
-                syncMovieOutputConnection(mirrored: position == .front)
             }
             addCameraControls()
             session.commitConfiguration()
@@ -125,16 +115,6 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
         syncVideoOutputConnection(mirrored: mirrored)
     }
 
-    private func setAudioInputIfAuthorized() {
-        guard audioInput == nil,
-              AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-              let audioDevice = AVCaptureDevice.default(for: .audio),
-              let input = try? AVCaptureDeviceInput(device: audioDevice),
-              session.canAddInput(input) else { return }
-        session.addInput(input)
-        audioInput = input
-    }
-
     private func syncVideoOutputConnection(mirrored: Bool) {
         guard let connection = videoOutput.connection(with: .video) else { return }
         if connection.isVideoRotationAngleSupported(90) {
@@ -144,22 +124,10 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = mirrored
         }
-        syncMovieOutputConnection(mirrored: mirrored)
     }
 
     private func syncPhotoOutputConnection(mirrored: Bool) {
         guard let connection = output.connection(with: .video) else { return }
-        if connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
-        }
-        if connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = mirrored
-        }
-    }
-
-    private func syncMovieOutputConnection(mirrored: Bool) {
-        guard let connection = movieOutput.connection(with: .video) else { return }
         if connection.isVideoRotationAngleSupported(90) {
             connection.videoRotationAngle = 90
         }
@@ -239,7 +207,7 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
     func start() { queue.async { [self] in if !session.isRunning { session.startRunning() } } }
     func stop()  { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
 
-    func capture(completion: @escaping (UIImage?) -> Void) {
+    func capture(completion: @escaping @MainActor @Sendable (UIImage?) -> Void) {
         queue.async { [self] in
             self.completion = completion
             syncPhotoOutputConnection(mirrored: position == .front)
@@ -249,57 +217,13 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
         }
     }
 
-    func recordShortVideo(maxDuration: TimeInterval = 3, completion: @escaping @MainActor @Sendable (URL?, Double, CGSize) -> Void) {
-        queue.async { [self] in
-            guard movieOutputConfigured, !movieOutput.isRecording else {
-                DispatchQueue.main.async { completion(nil, 0, .zero) }
-                return
-            }
-            videoCompletion = completion
-            movieOutput.maxRecordedDuration = CMTime(seconds: maxDuration, preferredTimescale: 600)
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension("mov")
-            movieOutput.startRecording(to: url, recordingDelegate: self)
-        }
-    }
-
-    func stopRecording() {
-        queue.async { [self] in
-            if movieOutput.isRecording {
-                movieOutput.stopRecording()
-            }
-        }
-    }
-
     func photoOutput(_ output: AVCapturePhotoOutput,
                      didFinishProcessingPhoto photo: AVCapturePhoto,
                      error: Error?) {
         let image = photo.fileDataRepresentation().flatMap { UIImage(data: $0) }
         let c = completion
         completion = nil
-        DispatchQueue.main.async { c?(image) }
-    }
-
-    func fileOutput(_ output: AVCaptureFileOutput,
-                    didFinishRecordingTo outputFileURL: URL,
-                    from connections: [AVCaptureConnection],
-                    error: Error?) {
-        let completion = videoCompletion
-        videoCompletion = nil
-
-        guard error == nil else {
-            try? FileManager.default.removeItem(at: outputFileURL)
-            DispatchQueue.main.async { completion?(nil, 0, .zero) }
-            return
-        }
-
-        let asset = AVURLAsset(url: outputFileURL)
-        let duration = CMTimeGetSeconds(asset.duration)
-        let size = Self.videoSize(for: asset)
-        DispatchQueue.main.async {
-            completion?(outputFileURL, duration.isFinite ? duration : 0, size)
-        }
+        Task { @MainActor in c?(image) }
     }
 
     func captureOutput(_ output: AVCaptureOutput,
@@ -335,12 +259,6 @@ final class InstantCameraSession: NSObject, AVCapturePhotoCaptureDelegate, AVCap
     }
 
     private static let asciiPalette = Array(" .,:;irsXA253hMHGS#9B&@")
-
-    private static func videoSize(for asset: AVURLAsset) -> CGSize {
-        guard let track = asset.tracks(withMediaType: .video).first else { return .zero }
-        let transformed = track.naturalSize.applying(track.preferredTransform)
-        return CGSize(width: abs(transformed.width), height: abs(transformed.height))
-    }
 
     private static func asciiFrame(from pixelBuffer: CVPixelBuffer) -> String? {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)

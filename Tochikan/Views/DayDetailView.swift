@@ -8,6 +8,7 @@ import CoreLocation
 struct DayDetailView: View {
     let date: Date   // その日の startOfDay
 
+    @Environment(RouterPath.self) private var routerPath: RouterPath?
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<Pin> { $0.deletedAt == nil }) private var allPins: [Pin]
     @State private var photoImages: [UUID: UIImage] = [:]
@@ -82,7 +83,10 @@ struct DayDetailView: View {
                 Map(initialPosition: .region(region)) {
                     ForEach(pins) { pin in
                         Annotation(pin.displayName, coordinate: pin.location.coordinate) {
-                            NavigationLink(destination: PinDetailView(pinId: pin.id)) {
+                            Button {
+                                TochikanHaptics.selection()
+                                routerPath?.navigate(to: .pinDetail(pin.id))
+                            } label: {
                                 iconCircle(photoId: coverPhotoId(of: pin), fallback: pin.category ?? .other, size: 32)
                                     .overlay(Circle().stroke(Color.white, lineWidth: 2))
                                     .shadow(radius: 2)
@@ -109,8 +113,9 @@ struct DayDetailView: View {
         if !places.isEmpty {
             Section("訪問した店") {
                 ForEach(places) { place in
-                    NavigationLink {
-                        PlaceView(placeId: place.id)
+                    Button {
+                        TochikanHaptics.selection()
+                        routerPath?.navigate(to: .place(place.id))
                     } label: {
                         HStack(spacing: 12) {
                             iconCircle(photoId: placeCoverId(place), fallback: place.category ?? .other, size: 44)
@@ -123,6 +128,7 @@ struct DayDetailView: View {
                             }
                         }
                     }
+                    .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
                 }
             }
         }
@@ -174,7 +180,10 @@ struct DayDetailView: View {
             
             // 右列: コンテンツ
             VStack(alignment: .leading, spacing: 8) {
-                NavigationLink(destination: PinDetailView(pinId: pin.id)) {
+                Button {
+                    TochikanHaptics.selection()
+                    routerPath?.navigate(to: .pinDetail(pin.id))
+                } label: {
                     HStack {
                         Text(pin.displayName)
                             .font(.az(15, .bold))
@@ -183,7 +192,7 @@ struct DayDetailView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TochikanPressButtonStyle(scale: 0.985, opacity: 0.96))
                 
                 PinCommentField(pin: pin)
             }
